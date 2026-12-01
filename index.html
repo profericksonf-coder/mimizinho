@@ -701,6 +701,8 @@ body { font-size: 15.5px; -webkit-font-smoothing: antialiased; }
   .f-assin-4 { display: grid; grid-template-columns: 1fr 1fr; gap: 44px 28px; }
 
   /* vistoria no papel (30/11/2026): cabe em UMA folha A4; caixinhas grandes o bastante pra caneta */
+  /* 2ª via do contrato (30/11/2026) */
+  .f-segunda-via { margin: 0 0 8px; padding: 4px 8px; font-size: 9pt; font-weight: 700; border: 1.5px dashed #B35300; border-radius: 4px; color: #B35300; }
   .fv-solta .fv-ajuda { margin-top: 0; }
   /* folha avulsa: cabeçalho mais baixo pra vistoria caber numa página só */
   .f-pagina:has(.fv-solta) .f-logo { height: 12mm; }
@@ -2611,6 +2613,14 @@ body { font-size: 15.5px; -webkit-font-smoothing: antialiased; }
     ct_vistoria: 'Imprimir junto a folha de vistoria da retirada (Anexo I)',
     // vistoria no papel (30/11/2026)
     btnVistoria: 'Vistoria',
+    // 2ª via do contrato (30/11/2026)
+    clContratos: 'Contratos impressos',
+    clContratoTxt: 'Impresso em {e} às {h} · {p} · {v} por semana',
+    clContratoPeriodo: '{i} a {d}',
+    clContratoAberto: 'desde {i}, sem data de devolução',
+    btnReimprimir: 'Reimprimir',
+    imp_segundaVia: '2ª via · contrato impresso originalmente em {d} às {h}.',
+    imp_contratoTitulo2via: 'Contrato particular de locação de veículo automotor (2ª via)',
     vp_titulo: 'Imprimir vistoria',
     vp_fase: 'Qual vistoria',
     vp_ret: 'Retirada (entrega do carro ao cliente)',
@@ -3462,6 +3472,8 @@ window.LOGO_MARCA = {
         && (c.caucaoParc === undefined || c.caucaoParc === null || (int(c.caucaoParc.n) && c.caucaoParc.n >= 2 && c.caucaoParc.n <= L.MAX_PARCELAS_CAUCAO
           && L.PERIODOS_CAUCAO.includes(c.caucaoParc.per)))
         && (c.rg === undefined || txt(c.rg, 20))
+        && (c.contratos === undefined || (Array.isArray(c.contratos) && c.contratos.length <= 50 && c.contratos.every((f) => f && typeof f === 'object'
+          && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(f.em) && dataOk(f.ini) && f.cli && typeof f.cli.nome === 'string' && f.P && f.P.k && f.op)))
         && (c.renovacoes === undefined || (Array.isArray(c.renovacoes) && c.renovacoes.every((r) => r && dataOk(r.em) && dataOk(r.desde) && dataOk(r.devolucao)
           && r.antes && dataOuVazio(r.antes.devolucao) && int(r.antes.valor) && r.antes.valor >= 0)));
       const recebOk = (p) => /^pg\d+$/.test(p.id) && /^cl\d+$/.test(p.cliente) && typeof p.unidade === 'string'
@@ -4674,6 +4686,9 @@ window.LOGO_MARCA = {
           <button class="fino" data-acao="imprimirTermo" data-x="${c.id}" data-y="${i}">${t('btnTermo')}</button>
           ${ultima ? `<button class="fino" data-acao="desfazerRenovacao" data-x="${c.id}">${t(UI.certezaRenovacao === c.id ? 'desfazerRenovacaoCerteza' : 'desfazerRenovacao')}</button>` : ''}</li>`;
       }).join('')}</ul>` : ''}
+      ${(c.contratos || []).length ? `<h3 class="rotulo">${t('clContratos')}</h3><ul class="manut-regs renov">${c.contratos.map((f, i) => ({ f, i })).reverse().map(({ f, i }) =>
+        `<li><span>${esc(t('clContratoTxt', { e: dataBR(f.em.slice(0, 10)), h: f.em.slice(11, 16), p: f.cli.devolucao ? t('clContratoPeriodo', { i: dataBR(f.ini), d: dataBR(f.cli.devolucao) }) : t('clContratoAberto', { i: dataBR(f.ini) }), v: moeda(f.cli.valorSemanal) }))}</span>
+          <button class="fino" data-acao="reimprimirContrato" data-x="${c.id}" data-y="${i}">${t('btnReimprimir')}</button></li>`).join('')}</ul>` : ''}
       ${cau && cau.estado === 'acertada' ? `<small>${esc(t('cauAcertadaTxt', { v: moeda(cau.valor), r: moeda(cau.devolvido),
         x: cau.descontado ? t('cauDescontoTxt', { d: moeda(cau.descontado), m: cau.motivo }) : '' }))}</small>` : ''}
       ${pagos.length ? `<h3 class="rotulo">${t('clPagamentos')}</h3><ul class="manut-regs">${pagos.map((p) => `<li><span>${esc(t('clPagoEm', { v: dataBR(p.venc), r: moeda(p.valor), p: dataBR(p.data) }))}</span>
@@ -4860,11 +4875,11 @@ window.LOGO_MARCA = {
      desenhos do carro (o número do dano vai no lugar), itens S/N/A, observações e as duas assinaturas.
      fase: 'ret' (retirada, sai como Anexo I do contrato) | 'dev' (devolução, com a comparação com a retirada). */
   function corpoVistoria(c, fase, o) {
-    const P = partesContrato(), u = unidade(c.unidade), mod = u && modelo(u.modelo);
+    const P = o.foto ? o.foto.P : partesContrato(), u = o.foto ? o.foto.uni : carroDaFoto(unidade(c.unidade));
     const cx = '<i class="fv-cx"></i>';
     const titulo = t(fase === 'ret' ? 'vistoriaRetTitulo' : 'vistoriaDevTitulo');
     const vista = (svg, rotulo, cls) => `<figure class="fv-vista ${cls || ''}">${svg}<figcaption>${esc(rotulo)}</figcaption></figure>`;
-    const veiculo = u ? `${esc(mod ? mod.nome : '')}${u.cor ? ` · ${esc(u.cor)}` : ''} · Placa <strong>${esc(u.placa)}</strong>` : LINHA;
+    const veiculo = u ? `${esc(u.modeloNome)}${u.cor ? ` · ${esc(u.cor)}` : ''} · Placa <strong>${esc(u.placa)}</strong>` : LINHA;
     return `${o.anexo ? `<h2 class="f-anexo">Anexo I – ${esc(titulo)}</h2>` : ''}
       <p class="fv-ajuda">Conferir o carro junto com o(a) locatário(a) e marcar com X. Achou dano? Escreva o número dele na bolinha daquela parte do carro.</p>
       <table class="f-quadro fv-topo"><tbody>
@@ -4904,9 +4919,30 @@ window.LOGO_MARCA = {
     imprimir(t(ret ? 'vistoriaRetTitulo' : 'vistoriaDevTitulo'), `<div class="fv-solta">${corpoVistoria(c, fase, { data: ret ? L.inicioPeriodo(c) : '', hora })}</div>`);
   }
 
-  function imprimirContrato(c, op) {
-    const P = partesContrato(), k = P.k, u = unidade(c.unidade), mod = u && modelo(u.modelo);
-    const ini = L.inicioPeriodo(c), fim = c.devolucao, dias = fim ? L.diasEntre(ini, fim) : null;
+  /* ---------- contrato guardado pra 2ª via (30/11/2026) ----------
+     Ao imprimir, o app guarda em c.contratos uma "foto" de tudo o que foi pro papel (cliente, carro, locadora,
+     valores padrão de Configurações e o que foi digitado na janela). "Reimprimir" monta o contrato a partir da foto,
+     então sai igual ao primeiro mesmo depois de renovação ou de mudança em Configurações. */
+  const carroDaFoto = (u) => { if (!u) return null; const m = modelo(u.modelo); return { placa: u.placa, ano: u.ano || null, cor: u.cor || '', renavam: u.renavam || '', km: u.km || 0, modeloNome: m ? m.nome : '' }; };
+  // texto com as chaves em ordem (o banco reordena as chaves; sem isso, a mesma foto pareceria diferente)
+  const estavel = (v) => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.keys(x).sort().reduce((o, c) => { o[c] = x[c]; return o; }, {}) : x));
+  function fotoContrato(c, op) {
+    const { contratos, ...cli } = c;
+    return { em: hojeTxt(), ini: L.inicioPeriodo(c), op: { ...op }, cli: JSON.parse(JSON.stringify(cli)), uni: carroDaFoto(unidade(c.unidade)),
+      P: JSON.parse(JSON.stringify(partesContrato())), cidade: empresa().cidade || '' };
+  }
+  // guarda a foto (a mais nova no fim); a mesma impressão repetida só atualiza a hora, não duplica
+  function guardarContrato(c, f) {
+    const lista = [...(c.contratos || [])], ult = lista[lista.length - 1];
+    if (ult && estavel({ ...ult, em: '' }) === estavel({ ...f, em: '' })) ult.em = f.em;
+    else lista.push(f);
+    c.contratos = lista.slice(-50);
+    return salvar();
+  }
+
+  function imprimirContrato(f, segundaVia) {
+    const c = f.cli, op = f.op, P = f.P, k = P.k, u = f.uni;
+    const ini = f.ini, fim = c.devolucao, dias = fim ? L.diasEntre(ini, fim) : null;
     const parc = c.caucao > 0 ? parcelasTxt(c) : '';
     const diaVenc = c.diaVenc === null || c.diaVenc === undefined ? LINHA : `toda ${t('sem_' + c.diaVenc).toLocaleLowerCase(LOCALE)}`;
     const marca = (sim) => `(${sim ? 'x' : ' '})`;
@@ -4917,7 +4953,7 @@ window.LOGO_MARCA = {
       ${linhaQ('Locatário(a)', `Nome: <strong>${esc(c.nome)}</strong> · CPF: ${esc(c.cpf)}`)}
       ${linhaQ('Documento / CNH', `RG: ${ouLinha(c.rg)} · CNH: ${esc(c.cnhNumero)} · Categoria: ${esc(c.cnhCategoria)} · Validade: ${esc(dataBR(c.cnhValidade))}`)}
       ${linhaQ('Endereço / contato', `${esc(c.endereco)} · ${esc(c.fone)}${c.email ? ` · ${esc(c.email)}` : ''}`)}
-      ${linhaQ('Veículo', u ? `${esc(mod ? mod.nome : '')}${u.ano ? ` ${esc(String(u.ano))}` : ''}${u.cor ? ` · ${esc(u.cor)}` : ''} · Placa: <strong>${esc(u.placa)}</strong> · Renavam: ${ouLinha(u.renavam)}` : LINHA)}
+      ${linhaQ('Veículo', u ? `${esc(u.modeloNome)}${u.ano ? ` ${esc(String(u.ano))}` : ''}${u.cor ? ` · ${esc(u.cor)}` : ''} · Placa: <strong>${esc(u.placa)}</strong> · Renavam: ${ouLinha(u.renavam)}` : LINHA)}
       ${linhaQ('Prazo', `Retirada: <strong>${esc(dataBR(ini))}</strong> às ${op.horaRet ? esc(op.horaRet) : '____:____'} · Devolução: <strong>${fim ? esc(dataBR(fim)) : LINHA}</strong> às ${op.horaDev ? esc(op.horaDev) : '____:____'}${dias ? ` (${dias} dias)` : ''}`)}
       ${linhaQ('Valores', `Semana: <strong>${esc(moeda(c.valorSemanal))}</strong> · Caução: <strong>${c.caucao > 0 ? esc(moeda(c.caucao)) : 'sem caução'}</strong>${parc ? ` (${esc(parc)})` : ''} · Franquia: ${esc(fmtNum(Number(k.franquiaKm)))} km`)}
       ${linhaQ('Pagamento', `Vencimento: ${esc(diaVenc)} · Forma: ${ouLinha(k.formaPagamento)}`)}
@@ -4930,7 +4966,7 @@ window.LOGO_MARCA = {
     const vistoria = op.vistoria === false
       ? `<section class="f-secao-livre"><h2 class="f-anexo">Anexo I – Vistoria de retirada</h2>
         <p class="f-clausula-p">Feita em folha separada ("Vistoria de retirada"), conferida e assinada pelas partes na entrega do veículo, e que faz parte deste contrato.</p></section>`
-      : `<section class="f-quebra">${corpoVistoria(c, 'ret', { data: ini, hora: op.horaRet, anexo: true })}</section>`;
+      : `<section class="f-quebra">${corpoVistoria(c, 'ret', { data: ini, hora: op.horaRet, anexo: true, foto: f })}</section>`;
     const linhaA = (d, v) => `<tr><td>${esc(d)}</td><td>${v}</td></tr>`;
     const anexo2 = `<section class="f-quebra"><h2 class="f-anexo">Anexo II – Resumo financeiro e condições especiais</h2>
       <table class="f-tabela f-grade"><thead><tr><th>Descrição</th><th>Condição acordada</th></tr></thead><tbody>
@@ -4947,14 +4983,15 @@ window.LOGO_MARCA = {
       <p class="f-clausula-p">As condições especiais devem ser preenchidas e rubricadas ou assinadas pelas partes.</p>
       <div class="f-assinaturas"><div><span></span>LOCADORA<small>Data: ____/____/______</small></div><div><span></span>LOCATÁRIO(A)<small>Data: ____/____/______</small></div></div>
     </section>`;
-    const corpo = `<section class="f-secao"><h2>Quadro-resumo</h2>${quadro}</section>
+    const via = segundaVia ? `<p class="f-segunda-via">${esc(t('imp_segundaVia', { d: dataBR(f.em.slice(0, 10)), h: f.em.slice(11, 16) }))}</p>` : '';
+    const corpo = `${via}<section class="f-secao"><h2>Quadro-resumo</h2>${quadro}</section>
       <section class="f-secao-livre"><h2 class="f-anexo">Cláusulas contratuais</h2>${clausulas}</section>
       <p class="f-clausula-p">E, por estarem de acordo, as partes assinam este instrumento e seus anexos, juntamente com duas testemunhas.</p>
-      <p class="f-local">${esc(localData(ini))}</p>
+      <p class="f-local">${esc(`${f.cidade ? `${f.cidade}, ` : ''}${dataLonga(ini)}`)}</p>
       ${assinaturasPartes(P, c)}
       ${vistoria}${anexo2}`;
-    log('contrato gerado', `${c.id} ${ini} → ${fim || 'aberto'}`);
-    imprimir(t('imp_contratoTitulo'), corpo);
+    log(segundaVia ? 'contrato reimpresso (2ª via)' : 'contrato gerado', `${c.id} ${ini} → ${fim || 'aberto'}`);
+    imprimir(t(segundaVia ? 'imp_contratoTitulo2via' : 'imp_contratoTitulo'), corpo);
   }
 
   // termo aditivo da ÚLTIMA renovação: só o que mudou (prazo e valor); o resto do contrato continua valendo
@@ -5433,7 +5470,10 @@ window.LOGO_MARCA = {
     if (op.outras.length > 300) erros.outras = 'erroTextoLongo';
     m.erros = erros;
     if (Object.keys(erros).length) { desenharModal(); focarErro('fo', erros); return; }
-    imprimirContrato(c, op);
+    const foto = fotoContrato(c, op);
+    if (!guardarContrato(c, foto)) avisar(t('erroSalvarAparelho'));
+    desenhar();
+    imprimirContrato(foto, false);
   }
 
   function salvarAcertoCaucao() {
@@ -6418,6 +6458,7 @@ window.LOGO_MARCA = {
       abrirModal({ tipo: 'contrato', cliente: c.id, erros: {}, f: { horaRet: '', horaDev: '', app: L.contratoCfg(E.config).app, condutores: '', outras: '', vistoria: true } });
     },
     imprimirContrato() { imprimirContratoDaJanela(); },
+    reimprimirContrato(x, y) { const c = clienteId(x), f = c && (c.contratos || [])[Number(y)]; if (f) imprimirContrato(f, true); },
     abrirVistoriaPapel(x) {
       const c = clienteId(x);
       if (!c || !c.unidade) return;
