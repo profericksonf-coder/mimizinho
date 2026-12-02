@@ -760,6 +760,16 @@ body { font-size: 15.5px; -webkit-font-smoothing: antialiased; }
   .f-quebra .fv-obs { padding-bottom: 16mm; }
 }
 
+/* v6.9 (02/12/2026): papéis do contrato e projeção */
+.doc-linha { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.lem-dois { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; }
+.ak-renova { border-left: 3px solid var(--ambar); padding-left: 8px; }
+.kpi.neg b, td.num.neg { color: var(--pare); }
+tr.sim-total td { font-weight: 700; border-top: 2px solid var(--linha); }
+.sim-alerta { border-left: 3px solid var(--ambar); padding-left: 8px; }
+.kpis-larga { grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); }
+@media (min-width: 700px) { .kpis-larga { grid-template-columns: repeat(4, 1fr); } }
+
 </style>
 <div id="app" class="app"></div>
 <div id="modal"></div>
@@ -1230,6 +1240,21 @@ body { font-size: 15.5px; -webkit-font-smoothing: antialiased; }
     return { erros, anexo: { nome, data } };
   }
 
+  /* papéis presos ao contrato impresso (02/12/2026): o anexo guarda { doc, ref }; ref = identidade do contrato */
+  const DOCS_CONTRATO = ['contrato', 'vistoria'];
+  const DIAS_DOC = 3; // depois de quantos dias da impressão o app começa a lembrar
+  const idContrato = (f) => f.uid || f.em;
+  // o que falta anexar do contrato MAIS NOVO do cliente; null = nada a cobrar
+  function contratoPendente(c, anexos, hoje) {
+    const f = (c.contratos || []).slice(-1)[0];
+    if (!f || !c.unidade || (c.devolucao && c.devolucao < hoje)) return null;
+    const id = idContrato(f), tem = (doc) => anexos.some((a) => a.dono === c.id && a.ref === id && a.doc === doc);
+    const falta = DOCS_CONTRATO.filter((d) => !tem(d) && (d !== 'vistoria' || f.op.vistoria !== false));
+    if (!falta.length) return null;
+    const dias = diasEntre(id.slice(0, 10), hoje);
+    return { id, falta, dias, lembrar: dias >= DIAS_DOC };
+  }
+
   /* dados da empresa que saem no cabeçalho da impressão (Configurações). Tudo opcional, menos o nome.
      validarCampoEmpresa(k, texto) -> { erro, valor } (valor já limpo; CNPJ sai formatado 00.000.000/0000-00) */
   const CAMPOS_EMPRESA = { nome: 60, cnpj: 18, fone: 20, email: 120, endereco: 160, cidade: 60 };
@@ -1428,6 +1453,66 @@ body { font-size: 15.5px; -webkit-font-smoothing: antialiased; }
     };
   }
 
+  /* projeção (02/12/2026): quanto entra, sai e sobra por mês com n carros, partindo dos números da frota de hoje.
+     o: { n, hoje (carros hoje), semana, ocup (% alugados), manut, ipva, seguro, rastreador, licenc, outros (por carro/mês),
+          parcela (média dos carros de hoje), parcelaNova (de cada carro novo), fixos, inad (% que não paga), imposto (% do que entra),
+          fipe (valor de cada carro), dep (% ao ano), compra (o que paga na compra de cada carro novo) }
+     caixa = dinheiro que sobra; lucro = caixa menos a desvalorização dos carros */
+  const ITENS_CARRO = ['manut', 'ipva', 'seguro', 'rastreador', 'licenc', 'outros'];
+  function projetar(o) {
+    const conta = (n) => {
+      const receita = Math.round((n * o.semana * 52 * o.ocup) / 1200), novos = Math.max(0, n - o.hoje);
+      const itens = ITENS_CARRO.map((k) => [k, n * o[k]]);
+      itens.push(['parcela', (n - novos) * o.parcela + novos * o.parcelaNova], ['fixos', o.fixos],
+        ['inad', Math.round((receita * o.inad) / 100)], ['imposto', Math.round((receita * o.imposto) / 100)]);
+      const custos = itens.reduce((s, x) => s + x[1], 0), caixa = receita - custos, deprec = Math.round((n * o.fipe * o.dep) / 1200);
+      return { n, novos, receita, itens, custos, caixa, deprec, lucro: caixa - deprec };
+    };
+    const r = conta(o.n), ganho = r.caixa - conta(o.hoje).caixa, investimento = r.novos * o.compra;
+    return { ...r, ano: r.lucro * 12, caixaAno: r.caixa * 12, margem: r.receita > 0 ? Math.round((r.lucro * 1000) / r.receita) / 10 : null,
+      investimento, meses: investimento > 0 && ganho > 0 ? Math.ceil(investimento / ganho) : null };
+  }
+
+  /* custo médio por carro e por mês, item por item, nos meses dados. Licenciamento é 1 vez por ano: soma dos 12 meses até `mes` ÷ 12.
+     IPVA: o lançado (1/12); sem lançamento e com FIPE, o estimado. */
+  function custosPorItem(estado, meses, mes) {
+    const n = estado.unidades.length, zero = { manut: 0, ipva: 0, seguro: 0, rastreador: 0, licenc: 0, outros: 0, parcela: 0 };
+    if (!n || !meses.length) return zero;
+    const s = { ...zero };
+    for (const u of estado.unidades) {
+      const meus = estado.custos.filter((c) => c.unidade === u.id);
+      for (const m of meses) {
+        const x = margemCarro(estado, u, m);
+        s.manut += x.manutencao;
+        s.ipva += x.ipvaEstimado;
+        for (const c of meus) {
+          const v = custoNoMes(c, m);
+          if (c.tipo === 'multa' || c.tipo === 'outro') s.outros += v;
+          else if (c.tipo !== 'licenciamento') s[c.tipo] += v;
+        }
+      }
+      const desde = somarMes(mes, -11);
+      s.licenc += meus.filter((c) => c.tipo === 'licenciamento' && c.data.slice(0, 7) >= desde && c.data.slice(0, 7) <= mes).reduce((t, c) => t + c.valor, 0);
+    }
+    const div = n * meses.length;
+    for (const k of Object.keys(s)) s[k] = Math.round(s[k] / (k === 'licenc' ? n * 12 : div));
+    return s;
+  }
+
+  // contratos semanais valendo hoje: aluguel médio e quantos carros diferentes estão alugados
+  function aluguelHoje(estado, hoje) {
+    const val = (estado.clientes || []).filter((c) => c.unidade && c.valorSemanal > 0 && c.entrega && c.entrega <= hoje && (!c.devolucao || c.devolucao > hoje));
+    return { semana: val.length ? Math.round(val.reduce((s, c) => s + c.valorSemanal, 0) / val.length) : 0, carros: new Set(val.map((c) => c.unidade)).size };
+  }
+
+  // até 3 meses já fechados que têm algum lançamento (mês sem nada não entra, pra não puxar a média pra zero)
+  function mesesFechados(estado, mes) {
+    const datas = [...estado.custos, ...estado.manutencoes, ...(estado.recebimentos || [])].map((x) => x.data.slice(0, 7));
+    const saida = [];
+    for (let k = 1; k <= 3; k++) { const m = somarMes(mes, -k); if (datas.includes(m)) saida.push(m); }
+    return saida;
+  }
+
   function ms(s) {
     const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(s || '');
     if (!m) return NaN;
@@ -1620,7 +1705,7 @@ body { font-size: 15.5px; -webkit-font-smoothing: antialiased; }
     situacaoTroca, gastoManutencao, valorPorExtenso, validarCampoEmpresa, CAMPOS_EMPRESA, FILTROS, OLEOS, OLEOS_DO_MOTOR, FREIOS, qualOleo, situacaoCaucao, validarAcertoCaucao, caucoesGuardadas, parcelasCaucao, somarMeses, PERIODOS_CAUCAO, MAX_PARCELAS_CAUCAO,
     PRAZO_PADRAO_DIAS, valorNaSemana, inicioPeriodo, validarRenovacao, CAMPOS_CONTRATO, CONTRATO_PADRAO, validarCampoContrato, contratoCfg,
     TIPOS_CUSTO, CUSTOS_ANUAIS, validarDinheiro, validarFipe, validarAliquota, ipva, validarCusto, validarFixo, somarMes,
-    custoNoMes, custoCobreMes, totalFixos, fixoPorCarro, margemCarro, margemFrota, simular,
+    custoNoMes, custoCobreMes, totalFixos, fixoPorCarro, margemCarro, margemFrota, simular, projetar, custosPorItem, ITENS_CARRO, aluguelHoje, mesesFechados, DOCS_CONTRATO, contratoPendente, idContrato,
     digitoRenavam, renavamValido, diasEntre, diaDaSemana, dataValida, CATEGORIAS_CNH, validarCliente, situacaoCnh,
     clienteNoPeriodo, clienteDoCarro, conflitoCarroCliente, lembretePagamento, lembreteKm, validarKmInformado,
     TIPOS_ANEXO, tipoPorAssinatura, validarAnexo,
@@ -2265,16 +2350,35 @@ body { font-size: 15.5px; -webkit-font-smoothing: antialiased; }
     fixoSalvo: '{n}: {v} por mês',
     fixoApagado: 'Custo fixo apagado',
     erroNomeFixo: 'Dê um nome de 2 a 40 letras.',
-    simAjuda: 'Veja o que muda quando a frota cresce: o custo fixo da empresa se divide por mais carros. Os valores abaixo começam com os da sua frota hoje, e você pode mudar.',
+    simAjuda: 'Escolha quantos carros e veja quanto entra, quanto sai e quanto sobra. Os valores começam com os da sua frota hoje, e você pode mudar qualquer um.',
+    prTitulo: 'Projeção com {n} carros',
+    prReceita: 'Entra por mês', prCustos: 'Sai por mês', prCaixa: 'Sobra no caixa', prCaixaTxt: 'dinheiro que fica no mês', prDeprec: 'Desvalorização dos carros', prDeprecTxt: '{p}% do valor por ano',
+    prLucro: 'Lucro real por mês', prMargem: '{p}% do que entra', prAno: 'Lucro real por ano',
+    prInvest: 'Para comprar os carros', prInvestTxt: '{n} carros a mais × {v}', prRetorno: 'Se paga em', prMeses: '{n} meses', prRetornoTxt: 'com o dinheiro que os carros novos deixam no caixa',
+    prOnde: 'Para onde vai o dinheiro, com {n} carros', prItem: 'Gasto', prPorCarro: 'Por carro no mês', prTotalSai: 'Total que sai', prVoltar: 'Voltar ao inicial', prPorMes: 'Por mês', prPorAno: 'Por ano', prCompara: 'Comparando tamanhos de frota',
+    prVazios: 'Atenção: está zerado em {l}. Se esse gasto existe, lance no carro ou digite abaixo; sem isso o lucro aparece maior do que é.',
+    prMudar: 'Números usados na conta (pode mudar)', prGastosCarro: 'Gastos por carro, por mês (média de {m})', prCarrosNovos: 'Valor e compra dos carros',
+    pr_semana: 'Aluguel semanal de cada carro (R$)', prSemanaAjuda: 'Média dos {n} carros com contrato semanal hoje: {v}.',
+    pr_ocup: 'Carros alugados (%)', prOcupAjuda: 'Hoje: {a} de {n} carros com contrato semanal ({p}%).', erroOcup: 'Digite um número de 0 a 100.',
+    pr_inad: 'Cliente que não paga (%)', prInadAjuda: 'Parte do aluguel que você não consegue receber. Começa em 0.',
+    pr_imposto: 'Imposto sobre o que entra (%)', prImpostoAjuda: 'Pergunte ao seu contador qual é o da sua empresa. Começa em 0.',
+    pr_manut: 'Manutenção', pr_ipva: 'IPVA', pr_seguro: 'Seguro', pr_rastreador: 'Rastreador', pr_licenc: 'Licenciamento', pr_outros: 'Multas e outros', pr_parcela: 'Parcela do financiamento',
+    pr_fixos: 'Custo fixo da empresa', prMediaAjuda: 'Pelos seus lançamentos: {v}.', prLicencAjuda: 'Total dos últimos 12 meses ÷ 12.',
+    prFixosAjuda: 'Hoje: {v} por mês. Se precisar de funcionário ou pátio pra crescer, aumente aqui.',
+    pr_dep: 'Desvalorização por ano (%)', prDepAjuda: 'Começa em 10%, uma estimativa. Carro de locação roda mais e costuma perder mais valor que a média.',
+    prCompra: 'Quanto paga na compra de cada carro novo (R$)', prCompraAjuda: 'À vista: o preço do carro. Financiado: só a entrada.',
+    prParcelaNova: 'Parcela mensal de cada carro novo (R$)', prParcelaNovaAjuda: 'Deixe 0 se for comprar à vista.',
+    prConta: 'Como a conta é feita: entra = carros × % alugados × aluguel semanal × 52 semanas ÷ 12. Sobra no caixa = entra − tudo que sai. Lucro real = sobra no caixa − desvalorização dos carros. "Se paga em" não conta o valor de venda do carro usado. É uma estimativa: os gastos crescem na mesma proporção da frota e o custo fixo fica igual até você mudar.',
+    simTituloIpva: 'Custo por carro e economia de IPVA',
     simQuantos: 'Quantidade de carros',
     simNCarros: '{n} carros',
     simFrotaHoje: 'Hoje a frota tem {n} carros.',
     erroSimN: 'Use de 1 a 500 carros.',
     simCusto: 'Custo mensal de cada carro, sem o fixo (R$)',
-    simCustoAjuda: 'Média da sua frota em {m}: {v}.',
+    simCustoAjuda: 'Média por carro em {m}: {v}.',
     simDiaria: 'Diária média (R$)',
     simDiariaAjuda: 'Média das diárias da sua frota: {v}.',
-    simFipe: 'Valor FIPE médio (R$)',
+    simFipe: 'Preço de cada carro, FIPE (R$)',
     simFipeAjuda: 'Média da FIPE dos seus carros: {v}.',
     simUsarFrota: 'Usar o da frota',
     simFixoPorCarro: 'Custo fixo por carro',
@@ -2472,6 +2576,13 @@ body { font-size: 15.5px; -webkit-font-smoothing: antialiased; }
     lemCaucao: 'Acertar a caução',
     lemCaucaoTxt: 'Contrato terminou em {d} · caução de {v}',
     lemCaucaoSelo: 'contrato terminou',
+    lemRenovar: 'Cliente vai renovar', lemSaiu: 'Cliente saiu: acertar caução',
+    ak_renova: 'Se o cliente vai continuar com o carro, feche esta janela e use Renovar: a caução continua guardada.',
+    rn_caucaoPergunta: 'A caução de {v} está marcada como devolvida em {d}. E agora?', rn_caucaoFica: 'Continua guardada comigo', rn_caucaoDevolvida: 'Foi devolvida mesmo',
+    doc_contrato: 'Contrato assinado', doc_vistoria: 'Vistoria', docFalta: 'Falta: {d}', docAbrir: 'Abrir', docMais: 'Anexar mais', btnAnexar: 'Anexar',
+    doc_titulo_contrato: 'Contrato assinado: {n}', doc_titulo_vistoria: 'Vistoria: {n}',
+    docAjuda_contrato: 'Escolha o PDF assinado (ou a foto do contrato). Ele fica preso a este contrato.', docAjuda_vistoria: 'Tire a foto da vistoria assinada ou escolha o arquivo. Pode anexar mais de uma.',
+    lemDoc: 'Falta anexar', lemDocTxt: '{q} · contrato impresso há {n} dias', lemDocSelo: 'falta anexar',
     kpiCaucoes: 'Cauções guardadas',
     ak_titulo: 'Acertar caução',
     ak_resumo: '{n} · caução de {v}, recebida em {d}',
@@ -3407,6 +3518,8 @@ window.LOGO_MARCA = {
   const L = window.Logica, D = window.Dados, C = window.Carros;
   const CHAVE = 'mimizinho-v3';
   const LOCALE = D.CONFIG.locale;
+  const SIM_REAIS = ['semana', 'manut', 'ipva', 'seguro', 'rastreador', 'licenc', 'outros', 'parcela', 'parcelaNova', 'fixos', 'fipe', 'compra', 'diaria'];
+  const SIM_PCT = ['ocup', 'inad', 'imposto', 'dep'];
   const log = (msg, extra) => console.info('[volante] ' + msg, extra === undefined ? '' : extra);
 
   /* v4 (19/11/2026): os dados vêm do banco depois do login. Enquanto a pessoa não entrou, E fica vazio e só a tela de entrada aparece.
@@ -3434,7 +3547,8 @@ window.LOGO_MARCA = {
     // clientes, anexos e lembretes (dono)
     kmLembrete: {}, erroKmLembrete: {}, certezaPagamento: null, certezaAnexo: null,
   };
-  function simPadrao() { return { n: 10, custo: null, diaria: null, fipe: null, erros: {} }; }
+  // campos do simulador: em reais e em %
+  function simPadrao() { return { n: 10, ...Object.fromEntries([...SIM_REAIS, ...SIM_PCT].map((k) => [k, null])), erros: {} }; }
 
   /* ---------- guardar no aparelho ---------- */
   function salvoValido(s) {
@@ -3475,11 +3589,13 @@ window.LOGO_MARCA = {
         && (c.contratos === undefined || (Array.isArray(c.contratos) && c.contratos.length <= 50 && c.contratos.every((f) => f && typeof f === 'object'
           && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(f.em) && dataOk(f.ini) && f.cli && typeof f.cli.nome === 'string' && f.P && f.P.k && f.op)))
         && (c.renovacoes === undefined || (Array.isArray(c.renovacoes) && c.renovacoes.every((r) => r && dataOk(r.em) && dataOk(r.desde) && dataOk(r.devolucao)
-          && r.antes && dataOuVazio(r.antes.devolucao) && int(r.antes.valor) && r.antes.valor >= 0)));
+          && r.antes && dataOuVazio(r.antes.devolucao) && int(r.antes.valor) && r.antes.valor >= 0
+          && (r.antes.caucaoAcerto === undefined || (dataOk(r.antes.caucaoAcerto.data) && int(r.antes.caucaoAcerto.devolvido))))));
       const recebOk = (p) => /^pg\d+$/.test(p.id) && /^cl\d+$/.test(p.cliente) && typeof p.unidade === 'string'
         && dataOk(p.venc) && dataOk(p.data) && int(p.valor) && p.valor >= 0;
       const anexoOk = (a) => /^ax\d+$/.test(a.id) && /^(cl|u)\d+$/.test(a.dono) && txt(a.nome, 60) && L.TIPOS_ANEXO.includes(a.tipo)
-        && int(a.tamanho) && a.tamanho >= 0 && dataOk(a.data);
+        && int(a.tamanho) && a.tamanho >= 0 && dataOk(a.data)
+        && (a.doc === undefined || (L.DOCS_CONTRATO.includes(a.doc) && txt(a.ref, 24)));
       if (!s.clientes.every(clienteOk) || !s.recebimentos.every(recebOk) || !s.anexos.every(anexoOk)) return false;
       const manutOk = (m) => /^mt\d+$/.test(m.id) && frota.some((u) => u.id === m.unidade) && L.TIPOS_MANUTENCAO.includes(m.tipo)
         && dataOk(m.data) && int(m.km) && int(m.valor) && typeof m.obs === 'string' && m.obs.length <= 200
@@ -4509,8 +4625,12 @@ window.LOGO_MARCA = {
   function baseSimulador() {
     const n = E.unidades.length;
     const media = (lista) => (lista.length ? Math.round(lista.reduce((s, v) => s + v, 0) / lista.length) : 0);
+    // custo: média dos meses já fechados (o mês corrente ainda está pela metade); sem nenhum, usa o mês escolhido
+    const fechados = L.mesesFechados(E, mesAtual()), meses = fechados.length ? fechados : [UI.mes];
+    const alug = L.aluguelHoje(E, hojeData());
     return {
-      custo: media(E.unidades.map((u) => L.margemCarro(E, u, UI.mes).custoCarro)),
+      meses, alugados: alug.carros, semana: alug.semana, ocup: n ? Math.min(100, Math.round((alug.carros * 100) / n)) : 0, fixos: L.totalFixos(E.fixos),
+      ...L.custosPorItem(E, meses, mesAtual()), parcelaNova: 0, inad: 0, imposto: 0, dep: 10,
       diaria: media(E.unidades.map((u) => E.tarifas[u.modelo]).filter(Number.isInteger)),
       fipe: media(E.unidades.map((u) => u.fipe).filter((v) => v > 0)),
       n,
@@ -4519,29 +4639,85 @@ window.LOGO_MARCA = {
 
   function simuladorPainel() {
     const base = baseSimulador(), s = UI.sim, cfg = E.config;
-    const valor = (k) => (s[k] === null ? base[k] : s[k]);
-    const conta = (n) => L.simular({ n, fixosMes: L.totalFixos(E.fixos), custoCarroMes: valor('custo'), diariaMedia: valor('diaria'),
+    const valor = (k) => (s[k] !== null ? s[k] : k === 'compra' ? valor('fipe') : base[k]);
+    const custoCarro = L.ITENS_CARRO.reduce((x, k) => x + valor(k), 0) + valor('parcela');
+    const conta = (n) => L.simular({ n, fixosMes: valor('fixos'), custoCarroMes: custoCarro, diariaMedia: valor('diaria'),
       fipeMedio: valor('fipe'), aliqLocadora: cfg.aliqLocadora, aliqParticular: cfg.aliqParticular });
     const r = conta(s.n);
-    const ns = [...new Set([base.n, 5, 10, 15, 20, s.n])].filter((x) => x > 0).sort((a, b) => a - b);
+    const ns = [...new Set([base.n, 5, 10, 15, 30, s.n])].filter((x) => x > 0).sort((a, b) => a - b);
     const campo = (k, rotulo, ajuda) => `<div class="campo-claro"><label for="sim-${k}">${t(rotulo)}</label>
         <div class="pl-entrada"><span>R$</span><input id="sim-${k}" inputmode="decimal" maxlength="13" value="${esc(reaisTxt(valor(k)))}" data-campo="sim.${k}" aria-invalid="${!!s.erros[k]}"></div>
         <p class="nota">${esc(ajuda)}${s[k] !== null ? ` <button class="fino" data-acao="simFrota" data-x="${k}">${t('simUsarFrota')}</button>` : ''}</p>
         ${s.erros[k] ? `<p class="erro" role="alert">${t('erroValorCusto')}</p>` : ''}</div>`;
+    const pct = (k, ajuda) => `<div class="campo-claro"><label for="sim-${k}">${t('pr_' + k)}</label>
+          <input id="sim-${k}" inputmode="decimal" maxlength="5" value="${esc(String(valor(k)).replace('.', ','))}" data-campo="sim.${k}" aria-invalid="${!!s.erros[k]}">
+          <p class="nota">${esc(ajuda)}${s[k] !== null ? ` <button class="fino" data-acao="simFrota" data-x="${k}">${t(k === 'ocup' ? 'simUsarFrota' : 'prVoltar')}</button>` : ''}</p>
+          ${s.erros[k] ? `<p class="erro" role="alert">${t('erroOcup')}</p>` : ''}</div>`;
+    const params = Object.fromEntries([...SIM_REAIS, ...SIM_PCT].map((k) => [k, valor(k)]));
+    const proj = (n) => L.projetar({ ...params, n, hoje: base.n });
+    const p = proj(s.n), sinal = (v) => (v < 0 ? ' neg' : ''), mesesTxt = (x) => (x.meses === null ? '–' : t('prMeses', { n: x.meses }));
+    const kpi = (rot, v, extra, cls) => `<div class="kpi${cls || ''}"><small>${esc(t(rot))}</small><b>${esc(v)}</b>${extra ? `<i>${esc(extra)}</i>` : ''}</div>`;
+    // item sem nenhum valor: avisa, porque zero aqui quase sempre é "não foi lançado", não "não custa nada"
+    const vazios = ['manut', 'ipva', 'seguro', 'rastreador', 'licenc', 'fixos'].filter((k) => !valor(k));
+    const projecao = `${vazios.length ? `<p class="nota sim-alerta">${esc(t('prVazios', { l: vazios.map((k) => t('pr_' + k)).join(', ') }))}</p>` : ''}
+      <div class="kpis kpis-larga">
+        ${kpi('prReceita', moeda(p.receita))}${kpi('prCustos', moeda(p.custos))}
+        ${kpi('prCaixa', moeda(p.caixa), t('prCaixaTxt'), sinal(p.caixa))}${kpi('prDeprec', moeda(p.deprec), t('prDeprecTxt', { p: String(valor('dep')).replace('.', ',') }))}
+        ${kpi('prLucro', moeda(p.lucro), p.margem === null ? '' : t('prMargem', { p: String(p.margem).replace('.', ',') }), sinal(p.lucro))}
+        ${kpi('prAno', moeda(p.ano), '', sinal(p.ano))}
+        ${kpi('prInvest', p.investimento ? moeda(p.investimento) : '–', p.investimento ? t('prInvestTxt', { n: p.novos, v: moeda(valor('compra')) }) : '')}
+        ${kpi('prRetorno', mesesTxt(p), p.investimento ? t('prRetornoTxt') : '')}
+      </div>
+      <h3 class="rotulo">${esc(t('prOnde', { n: s.n }))}</h3>
+      <div class="tabela-rolo" id="rolo-itens" tabindex="0"><table class="tabela rank">
+        <thead><tr><th>${t('prItem')}</th><th class="num">${t('prPorMes')}</th><th class="num">${t('prPorCarro')}</th><th class="num">${t('prPorAno')}</th></tr></thead>
+        <tbody>${p.itens.map(([k, v]) => `<tr><td>${esc(t('pr_' + k))}</td><td class="num">${esc(moeda(v))}</td><td class="num">${esc(moeda(Math.round(v / s.n)))}</td><td class="num">${esc(moeda(v * 12))}</td></tr>`).join('')}
+          <tr class="sim-total"><td>${t('prTotalSai')}</td><td class="num">${esc(moeda(p.custos))}</td><td class="num">${esc(moeda(Math.round(p.custos / s.n)))}</td><td class="num">${esc(moeda(p.custos * 12))}</td></tr>
+          <tr><td>${t('prDeprec')}</td><td class="num">${esc(moeda(p.deprec))}</td><td class="num">${esc(moeda(Math.round(p.deprec / s.n)))}</td><td class="num">${esc(moeda(p.deprec * 12))}</td></tr></tbody>
+      </table></div>
+      <h3 class="rotulo">${t('prCompara')}</h3>
+      <div class="tabela-rolo" id="rolo-proj" tabindex="0"><table class="tabela rank">
+        <thead><tr><th>${t('simColCarros')}</th><th class="num">${t('prReceita')}</th><th class="num">${t('prCustos')}</th><th class="num">${t('prCaixa')}</th><th class="num">${t('prLucro')}</th><th class="num">${t('prAno')}</th><th class="num">${t('prInvest')}</th><th class="num">${t('prRetorno')}</th></tr></thead>
+        <tbody>${ns.map((n) => { const x = proj(n); return `<tr class="${n === s.n ? 'topo-rank' : ''}"><td>${esc(t('simNCarros', { n }))}${n === base.n ? `<small>${t('simHoje')}</small>` : ''}</td>
+          <td class="num">${esc(moeda(x.receita))}</td><td class="num">${esc(moeda(x.custos))}</td><td class="num${sinal(x.caixa)}">${esc(moeda(x.caixa))}</td><td class="num${sinal(x.lucro)}">${esc(moeda(x.lucro))}</td><td class="num${sinal(x.ano)}">${esc(moeda(x.ano))}</td>
+          <td class="num">${x.investimento ? esc(moeda(x.investimento)) : '–'}</td><td class="num">${esc(mesesTxt(x))}</td></tr>`; }).join('')}</tbody>
+      </table></div>
+      <p class="nota">${t('prConta')}</p>`;
     const ocup = r.equilibrio === null ? null : Math.round((r.equilibrio / 30) * 100);
     return `<p class="nota">${t('simAjuda')}</p>
-      <div class="filtros" role="group" aria-label="${t('simQuantos')}">${[5, 10, 15, 20].map((n) => `<button class="chip" data-acao="simN" data-x="${n}" aria-pressed="${s.n === n}">${esc(t('simNCarros', { n }))}</button>`).join('')}</div>
+      <div class="filtros" role="group" aria-label="${t('simQuantos')}">${[5, 10, 15, 30].map((n) => `<button class="chip" data-acao="simN" data-x="${n}" aria-pressed="${s.n === n}">${esc(t('simNCarros', { n }))}</button>`).join('')}</div>
       <div class="sim-campos">
         <div class="campo-claro"><label for="sim-n">${t('simQuantos')}</label>
           <input id="sim-n" inputmode="numeric" maxlength="3" value="${esc(s.n)}" data-campo="sim.n" aria-invalid="${!!s.erros.n}">
           <p class="nota">${esc(t('simFrotaHoje', { n: base.n }))}</p>
           ${s.erros.n ? `<p class="erro" role="alert">${t('erroSimN')}</p>` : ''}</div>
-        ${campo('custo', 'simCusto', t('simCustoAjuda', { m: nomeMes(UI.mes), v: moeda(base.custo) }))}
-        ${campo('diaria', 'simDiaria', t('simDiariaAjuda', { v: moeda(base.diaria) }))}
-        ${campo('fipe', 'simFipe', t('simFipeAjuda', { v: moeda(base.fipe) }))}
       </div>
+      <h2 class="rotulo">${esc(t('prTitulo', { n: s.n }))}</h2>
+      ${projecao}
+      <h2 class="rotulo">${t('prMudar')}</h2>
+      <div class="sim-campos">
+        ${campo('semana', 'pr_semana', t('prSemanaAjuda', { n: base.alugados, v: moeda(base.semana) }))}
+        ${pct('ocup', t('prOcupAjuda', { a: base.alugados, n: base.n, p: base.ocup }))}
+        ${pct('inad', t('prInadAjuda'))}
+        ${pct('imposto', t('prImpostoAjuda'))}
+      </div>
+      <h3 class="rotulo">${esc(t('prGastosCarro', { m: base.meses.map(nomeMes).join(', ') }))}</h3>
+      <div class="sim-campos">
+        ${L.ITENS_CARRO.map((k) => campo(k, 'pr_' + k, t('prMediaAjuda', { v: moeda(base[k]) }) + (k === 'licenc' ? ' ' + t('prLicencAjuda') : ''))).join('')}
+        ${campo('parcela', 'pr_parcela', t('prMediaAjuda', { v: moeda(base.parcela) }))}
+        ${campo('fixos', 'pr_fixos', t('prFixosAjuda', { v: moeda(base.fixos) }))}
+      </div>
+      <h3 class="rotulo">${t('prCarrosNovos')}</h3>
+      <div class="sim-campos">
+        ${campo('fipe', 'simFipe', t('simFipeAjuda', { v: moeda(base.fipe) }))}
+        ${pct('dep', t('prDepAjuda'))}
+        ${campo('compra', 'prCompra', t('prCompraAjuda'))}
+        ${campo('parcelaNova', 'prParcelaNova', t('prParcelaNovaAjuda'))}
+      </div>
+      <h2 class="rotulo">${t('simTituloIpva')}</h2>
+      <div class="sim-campos">${campo('diaria', 'simDiaria', t('simDiariaAjuda', { v: moeda(base.diaria) }))}</div>
       <div class="kpis">
-        <div class="kpi"><small>${t('simFixoPorCarro')}</small><b>${esc(moeda(r.fixoPorCarro))}</b><i>${esc(t('simFixoTotal', { v: moeda(L.totalFixos(E.fixos)) }))}</i></div>
+        <div class="kpi"><small>${t('simFixoPorCarro')}</small><b>${esc(moeda(r.fixoPorCarro))}</b><i>${esc(t('simFixoTotal', { v: moeda(valor('fixos')) }))}</i></div>
         <div class="kpi"><small>${t('simCustoPorCarro')}</small><b>${esc(moeda(r.custoPorCarro))}</b></div>
         <div class="kpi"><small>${esc(t('simEconomia', { n: r.n }))}</small><b>${esc(moeda(r.economiaAnual))}</b><i>${esc(t('simIpvaCarro', { l: moeda(r.ipvaLocadora), p: moeda(r.ipvaParticular) }))}</i></div>
         <div class="kpi"><small>${t('simEquilibrio')}</small><b>${r.equilibrio === null ? '–' : esc(t('simDiariasMes', { n: r.equilibrio }))}</b>${ocup === null ? '' : `<i>${esc(t('simOcupacao', { p: ocup }))}</i>`}</div>
@@ -4621,17 +4797,25 @@ window.LOGO_MARCA = {
     const km = E.clientes.map((c) => { const u = E.unidades.find((x) => x.id === c.unidade); return { c, u, l: L.lembreteKm(c, u, hoje) }; })
       .filter((x) => x.l).sort((a, b) => a.l.dias - b.l.dias);
     const cau = E.clientes.map((c) => ({ c, l: L.situacaoCaucao(c, hoje) })).filter((x) => x.l && x.l.estado === 'acertar');
-    const pendentes = pag.filter((x) => x.l.estado !== 'emDias').length + km.filter((x) => x.l.estado !== 'emDias').length + cau.length;
-    return { pag, km, cau, pendentes };
+    const docs = E.clientes.map((c) => ({ c, l: L.contratoPendente(c, E.anexos, hoje) })).filter((x) => x.l && x.l.lembrar);
+    const pendentes = docs.length + pag.filter((x) => x.l.estado !== 'emDias').length + km.filter((x) => x.l.estado !== 'emDias').length + cau.length;
+    return { pag, km, cau, docs, pendentes };
   }
 
   function blocoLembretes() {
-    const { pag, km, cau, pendentes } = lembretes();
+    const { pag, km, cau, docs, pendentes } = lembretes();
+    const itemDoc = ({ c, l }) => `<li class="lem lem-hoje">
+        <div class="lem-txt"><strong>${t('lemDoc')} · ${esc(c.nome)}</strong>
+          <small>${esc(carroTxt(c.unidade))} · ${esc(t('lemDocTxt', { q: l.falta.map((d) => t('doc_' + d)).join(' + '), n: l.dias }))}</small></div>
+        <span class="selo atencao">${t('lemDocSelo')}</span>
+        <button class="botao verde" data-acao="anexarDoc" data-x="${c.id}" data-y="${l.id}" data-z="${l.falta[0]}">${t('btnAnexar')}</button>
+      </li>`;
     const itemCau = ({ c, l }) => `<li class="lem lem-hoje">
         <div class="lem-txt"><strong>${t('lemCaucao')} · ${esc(c.nome)}</strong>
           <small>${esc(carroTxt(c.unidade))} · ${esc(t('lemCaucaoTxt', { d: dataBR(c.devolucao), v: moeda(l.valor) }))}</small></div>
         <span class="selo atencao">${t('lemCaucaoSelo')}</span>
-        <button class="botao verde" data-acao="acertarCaucao" data-x="${c.id}">${t('acertarCaucao')}</button>
+        <span class="lem-dois">${c.unidade ? `<button class="botao verde" data-acao="renovarCliente" data-x="${c.id}">${t('lemRenovar')}</button>` : ''}
+          <button class="botao linha" data-acao="acertarCaucao" data-x="${c.id}">${t('lemSaiu')}</button></span>
       </li>`;
     const itemPag = ({ c, l }) => `<li class="lem lem-${l.estado}">
         <div class="lem-txt"><strong>${t('lemPagamento')} · ${esc(c.nome)}</strong>
@@ -4654,8 +4838,20 @@ window.LOGO_MARCA = {
     };
     return `<section class="bloco lembretes"><h2 class="rotulo">${pendentes ? esc(t('lembretesN', { n: pendentes })) : t('lembretes')}</h2>
       <p class="nota aviso-lem">${t('lembretesAviso')}</p>
-      ${pag.length || km.length || cau.length ? `<ul class="lem-lista">${cau.map(itemCau).join('')}${pag.map(itemPag).join('')}${km.map(itemKm).join('')}</ul>` : `<p class="vazio">${t('semLembretes')}</p>`}
+      ${pag.length || km.length || cau.length || docs.length ? `<ul class="lem-lista">${cau.map(itemCau).join('')}${docs.map(itemDoc).join('')}${pag.map(itemPag).join('')}${km.map(itemKm).join('')}</ul>` : `<p class="vazio">${t('semLembretes')}</p>`}
     </section>`;
+  }
+
+  // selos e botões dos papéis de um contrato impresso; "falta" só aparece no contrato mais novo
+  function docsContrato(c, f, ultimo) {
+    const id = L.idContrato(f), pend = ultimo ? L.contratoPendente(c, E.anexos, hojeData()) : null;
+    return L.DOCS_CONTRATO.map((d) => {
+      const lista = E.anexos.filter((a) => a.dono === c.id && a.ref === id && a.doc === d);
+      const falta = pend && pend.falta.includes(d);
+      return `<span class="doc-linha">${lista.length ? `<span class="selo ok">✓ ${t('doc_' + d)}</span>` : falta ? `<span class="selo atencao">${esc(t('docFalta', { d: t('doc_' + d) }))}</span>` : `<small>${t('doc_' + d)}</small>`}
+        ${lista.map((a) => `<button class="fino" data-acao="abrirAnexo" data-x="${a.id}" aria-label="${esc(t('docAbrir') + ': ' + a.nome)}">${t('docAbrir')}</button>`).join('')}
+        <button class="fino" data-acao="anexarDoc" data-x="${c.id}" data-y="${id}" data-z="${d}">${t(lista.length ? 'docMais' : 'btnAnexar')}</button></span>`;
+    }).join('');
   }
 
   function cartaoCliente(c) {
@@ -4688,7 +4884,8 @@ window.LOGO_MARCA = {
       }).join('')}</ul>` : ''}
       ${(c.contratos || []).length ? `<h3 class="rotulo">${t('clContratos')}</h3><ul class="manut-regs renov">${c.contratos.map((f, i) => ({ f, i })).reverse().map(({ f, i }) =>
         `<li><span>${esc(t('clContratoTxt', { e: dataBR(f.em.slice(0, 10)), h: f.em.slice(11, 16), p: f.cli.devolucao ? t('clContratoPeriodo', { i: dataBR(f.ini), d: dataBR(f.cli.devolucao) }) : t('clContratoAberto', { i: dataBR(f.ini) }), v: moeda(f.cli.valorSemanal) }))}</span>
-          <button class="fino" data-acao="reimprimirContrato" data-x="${c.id}" data-y="${i}">${t('btnReimprimir')}</button></li>`).join('')}</ul>` : ''}
+          <button class="fino" data-acao="reimprimirContrato" data-x="${c.id}" data-y="${i}">${t('btnReimprimir')}</button>
+          ${docsContrato(c, f, i === c.contratos.length - 1)}</li>`).join('')}</ul>` : ''}
       ${cau && cau.estado === 'acertada' ? `<small>${esc(t('cauAcertadaTxt', { v: moeda(cau.valor), r: moeda(cau.devolvido),
         x: cau.descontado ? t('cauDescontoTxt', { d: moeda(cau.descontado), m: cau.motivo }) : '' }))}</small>` : ''}
       ${pagos.length ? `<h3 class="rotulo">${t('clPagamentos')}</h3><ul class="manut-regs">${pagos.map((p) => `<li><span>${esc(t('clPagoEm', { v: dataBR(p.venc), r: moeda(p.valor), p: dataBR(p.data) }))}</span>
@@ -4934,8 +5131,14 @@ window.LOGO_MARCA = {
   // guarda a foto (a mais nova no fim); a mesma impressão repetida só atualiza a hora, não duplica
   function guardarContrato(c, f) {
     const lista = [...(c.contratos || [])], ult = lista[lista.length - 1];
-    if (ult && estavel({ ...ult, em: '' }) === estavel({ ...f, em: '' })) ult.em = f.em;
-    else lista.push(f);
+    if (ult && estavel({ ...ult, em: '', uid: '' }) === estavel({ ...f, em: '', uid: '' })) { ult.uid = L.idContrato(ult); ult.em = f.em; }
+    else {
+      // identidade do contrato: os anexos (assinado, vistoria) ficam presos nela mesmo se ele for impresso de novo
+      let uid = f.em, n = 2;
+      while (lista.some((x) => L.idContrato(x) === uid)) uid = `${f.em}-${n++}`;
+      f.uid = uid;
+      lista.push(f);
+    }
     c.contratos = lista.slice(-50);
     return salvar();
   }
@@ -5332,6 +5535,7 @@ window.LOGO_MARCA = {
     return `<div class="jan-fundo"><div class="janela" role="dialog" aria-modal="true" aria-label="${t('ak_titulo')}">
       <button class="fechar" id="jan-fechar" data-acao="fecharModal" aria-label="${t('fechar')}">×</button>
       <h2 class="titulo">${t('ak_titulo')}</h2>
+      ${c.unidade ? `<p class="nota ak-renova">${esc(t('ak_renova'))}</p>` : ''}
       <p class="specs">${esc(t('ak_resumo', { n: c.nome, v: moeda(c.caucao), d: dataBR(c.caucaoData || c.entrega) }))}</p>
       ${campoForm('fk', 'descontado', 'ak_descontado', 'type="text" inputmode="decimal" maxlength="10" autocomplete="off"', t('ak_descontadoAjuda'))}
       ${campoForm('fk', 'motivo', 'ak_motivo', 'type="text" maxlength="200" autocomplete="off"')}
@@ -5368,9 +5572,14 @@ window.LOGO_MARCA = {
       ${campoForm('fr', 'devolucao', 'rn_devolucao', 'type="date"', t('rn_devolucaoAjuda', { n: prazo }))}
       ${campoForm('fr', 'valor', 'rn_valor', 'type="text" inputmode="decimal" maxlength="10" autocomplete="off"', t('rn_valorAjuda'))}
       ${c.caucao > 0 && !c.caucaoAcerto ? `<p class="nota">${esc(t('rn_caucao', { v: moeda(c.caucao) }))}</p>` : ''}
+      ${caucaoVolta(c) ? `<div class="campo-claro"><label for="fr-caucao">${esc(t('rn_caucaoPergunta', { v: moeda(c.caucao), d: dataBR(c.caucaoAcerto.data) }))}</label>
+        <select id="fr-caucao" data-campo="fr.caucao">${opcoes([['fica', t('rn_caucaoFica')], ['devolvida', t('rn_caucaoDevolvida')]], m.f.caucao)}</select></div>` : ''}
       <button class="botao verde largo" id="fr-salvar" data-acao="salvarRenovacao">${t('rn_salvar')}</button>
     </div></div>`;
   }
+
+  // caução marcada como devolvida inteira (sem desconto) pode voltar a ficar guardada na renovação
+  const caucaoVolta = (c) => c.caucao > 0 && !!c.caucaoAcerto && c.caucaoAcerto.descontado === 0;
 
   function salvarRenovacao() {
     const m = UI.modal, c = clienteId(m.cliente), hoje = hojeData();
@@ -5382,6 +5591,7 @@ window.LOGO_MARCA = {
     }
     m.erros = erros;
     if (Object.keys(erros).length) { log('renovação com erro', Object.keys(erros).join(', ')); desenharModal(); focarErro('fr', erros); return; }
+    if (caucaoVolta(c) && m.f.caucao === 'fica') { renovacao.antes.caucaoAcerto = c.caucaoAcerto; c.caucaoAcerto = null; log('caução continua guardada na renovação', c.id); }
     c.renovacoes = [...(c.renovacoes || []), renovacao];
     c.devolucao = renovacao.devolucao;
     c.valorSemanal = valor;
@@ -5403,6 +5613,7 @@ window.LOGO_MARCA = {
     if (!c.renovacoes.length) delete c.renovacoes;
     c.devolucao = r.antes.devolucao;
     c.valorSemanal = r.antes.valor;
+    if (r.antes.caucaoAcerto && !c.caucaoAcerto) c.caucaoAcerto = r.antes.caucaoAcerto;
     UI.certezaRenovacao = null;
     const ok = salvar();
     log('renovação desfeita', `${c.id} ${r.desde}`);
@@ -5498,13 +5709,13 @@ window.LOGO_MARCA = {
 
   function modalAnexos() {
     const m = UI.modal, e = m.erros, hoje = hojeData(), maxMb = L.REGRAS.anexoMaxBytes / MB;
-    const lista = anexosDe(m.dono).sort((a, b) => b.data.localeCompare(a.data) || b.id.localeCompare(a.id));
-    const titulo = t('anexosDe', { n: donoNome(m.dono) });
+    const lista = anexosDe(m.dono).filter((a) => !m.doc || (a.doc === m.doc && a.ref === m.ref)).sort((a, b) => b.data.localeCompare(a.data) || b.id.localeCompare(a.id));
+    const titulo = t(m.doc ? 'doc_titulo_' + m.doc : 'anexosDe', { n: donoNome(m.dono) });
     return `<div class="jan-fundo"><div class="janela" role="dialog" aria-modal="true" aria-label="${esc(titulo)}">
       <button class="fechar" id="jan-fechar" data-acao="fecharModal" aria-label="${t('fechar')}">×</button>
       <h2 class="titulo">${esc(titulo)}</h2>
-      <p class="nota">${esc(t('anexosAjuda', { n: maxMb }))}</p>
-      ${lista.length ? `<ul class="manut-regs anexos">${lista.map((a) => `<li><span><strong>${esc(a.nome)}</strong> · ${esc(dataBR(a.data))} · ${TIPO_CURTO[a.tipo]} · ${esc(tamanhoTxt(a.tamanho))}</span>
+      <p class="nota">${esc(m.doc ? t('docAjuda_' + m.doc) : t('anexosAjuda', { n: maxMb }))}</p>
+      ${lista.length ? `<ul class="manut-regs anexos">${lista.map((a) => `<li><span><strong>${esc(a.nome)}</strong>${a.doc && !m.doc ? ` · ${t('doc_' + a.doc)}` : ''} · ${esc(dataBR(a.data))} · ${TIPO_CURTO[a.tipo]} · ${esc(tamanhoTxt(a.tamanho))}</span>
         <span class="acoes-linha"><button class="fino" data-acao="abrirAnexo" data-x="${a.id}">${t('abrirAnexo')}</button><button class="fino" data-acao="baixarAnexo" data-x="${a.id}">${t('baixarAnexo')}</button>
         <button class="fino" data-acao="apagarAnexo" data-x="${a.id}">${t(UI.certezaAnexo === a.id ? 'apagarManutCerteza' : 'apagarManut')}</button></span></li>`).join('')}</ul>`
         : `<p class="vazio">${t('semAnexos')}</p>`}
@@ -5901,18 +6112,44 @@ window.LOGO_MARCA = {
     desenhar();
   }
 
+  // foto grande (celular novo passa de 5 MB): diminui no próprio aparelho, ainda legível (2400 px)
+  async function reduzirImagem(arquivo) {
+    if (arquivo.size > 40 * MB) return null;
+    const url = URL.createObjectURL(arquivo);
+    try {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      const escala = Math.min(1, 2400 / Math.max(img.naturalWidth, img.naturalHeight)), tela = document.createElement('canvas');
+      tela.width = Math.max(1, Math.round(img.naturalWidth * escala));
+      tela.height = Math.max(1, Math.round(img.naturalHeight * escala));
+      tela.getContext('2d').drawImage(img, 0, 0, tela.width, tela.height);
+      const blob = await new Promise((ok) => tela.toBlob(ok, 'image/jpeg', 0.82));
+      return blob ? new File([blob], arquivo.name, { type: 'image/jpeg' }) : null;
+    } catch (falha) {
+      console.warn('[volante] não consegui reduzir a foto do anexo:', falha);
+      return null;
+    } finally { URL.revokeObjectURL(url); }
+  }
+
   // confere tamanho e tipo (pelos primeiros bytes) assim que o arquivo é escolhido
   async function escolherAnexo(arquivo) {
     const m = UI.modal;
     if (!m || m.tipo !== 'anexos') return;
     m.arquivo = null; m.tipoArq = null; delete m.erros.arquivo;
     if (!arquivo) { desenharModal(); return; }
-    if (arquivo.size > L.REGRAS.anexoMaxBytes) { log('anexo grande demais', tamanhoTxt(arquivo.size)); m.erros.arquivo = 'erroAnexoGrande'; desenharModal(); return; }
     let tipo = null;
     try { tipo = L.tipoPorAssinatura(new Uint8Array(await arquivo.slice(0, 12).arrayBuffer())); }
     catch (falha) { console.warn('[volante] não consegui ler o começo do arquivo escolhido:', falha); }
     if (UI.modal !== m) return; // fechou a janela no meio
     if (!tipo) { log('anexo recusado: não é PDF nem imagem', arquivo.type || 'tipo desconhecido'); m.erros.arquivo = 'erroAnexoTipo'; desenharModal(); return; }
+    if (arquivo.size > L.REGRAS.anexoMaxBytes) {
+      const menor = tipo === 'application/pdf' ? null : await reduzirImagem(arquivo);
+      if (UI.modal !== m) return;
+      if (!menor || menor.size > L.REGRAS.anexoMaxBytes) { log('anexo grande demais', tamanhoTxt(arquivo.size)); m.erros.arquivo = 'erroAnexoGrande'; desenharModal(); return; }
+      log('foto reduzida pra caber', `${tamanhoTxt(arquivo.size)} → ${tamanhoTxt(menor.size)}`);
+      arquivo = menor; tipo = 'image/jpeg';
+    }
     m.arquivo = arquivo; m.tipoArq = tipo;
     if (!m.f.nome.trim()) m.f.nome = arquivo.name.replace(/\.[^.]*$/, '').replace(/[\\/<>]/g, ' ').slice(0, 60);
     desenharModal();
@@ -5938,13 +6175,13 @@ window.LOGO_MARCA = {
       if (UI.modal === m) { m.erros = { arquivo: 'erroAnexoAparelho' }; desenharModal(); }
       return;
     }
-    E.anexos.push({ id, dono: m.dono, nome: anexo.nome, tipo: m.tipoArq, tamanho: m.arquivo.size, data: anexo.data });
+    E.anexos.push({ id, dono: m.dono, nome: anexo.nome, tipo: m.tipoArq, tamanho: m.arquivo.size, data: anexo.data, ...(m.doc ? { doc: m.doc, ref: m.ref } : {}) });
     if (!salvar()) {
       E.anexos = E.anexos.filter((a) => a.id !== id);
       Anexos.apagar(id).catch(() => {});
       avisar(t('erroSalvarAparelho'));
     } else avisar(t('anexoSalvo', { n: anexo.nome }));
-    m.gravando = false; m.arquivo = null; m.tipoArq = null; m.f = { nome: '', data: hojeData() };
+    m.gravando = false; m.arquivo = null; m.tipoArq = null; m.f = { nome: m.doc ? t('doc_' + m.doc) : '', data: hojeData() };
     desenhar();
   }
 
@@ -6448,7 +6685,7 @@ window.LOGO_MARCA = {
       const desde = c.devolucao || hojeData();
       const prazo = Number(L.contratoCfg(E.config).prazoDias) || L.PRAZO_PADRAO_DIAS;
       abrirModal({ tipo: 'renovar', cliente: c.id, erros: {}, auto: true, feito: false,
-        f: { desde, devolucao: L.somarDias(desde, prazo), valor: reaisTxt(c.valorSemanal) } });
+        f: { desde, devolucao: L.somarDias(desde, prazo), valor: reaisTxt(c.valorSemanal), caucao: 'fica' } });
     },
     salvarRenovacao() { salvarRenovacao(); },
     desfazerRenovacao(x) { desfazerRenovacao(x); },
@@ -6648,7 +6885,7 @@ window.LOGO_MARCA = {
       desenhar();
     },
     simN(x) { UI.sim.n = Number(x); delete UI.sim.erros.n; desenhar(); },
-    simFrota(x) { if (['custo', 'diaria', 'fipe'].includes(x)) { UI.sim[x] = null; delete UI.sim.erros[x]; desenhar(); } },
+    simFrota(x) { if (SIM_REAIS.includes(x) || SIM_PCT.includes(x)) { UI.sim[x] = null; delete UI.sim.erros[x]; desenhar(); } },
     novoCliente() {
       abrirModal({ tipo: 'cliente', cliente: null, erros: {}, certezaRemover: false,
         f: { nome: '', cpf: '', rg: '', cnhNumero: '', cnhCategoria: 'B', cnhValidade: '', endereco: '', fone: '', email: '', antOk: false, antData: '', antObs: '',
@@ -6682,6 +6919,12 @@ window.LOGO_MARCA = {
     abrirAnexos(x) {
       if (!donoExiste(x)) return;
       abrirModal({ tipo: 'anexos', dono: x, erros: {}, arquivo: null, tipoArq: null, gravando: false, f: { nome: '', data: hojeData() } });
+    },
+    // anexa o contrato assinado ou a vistoria presos a um contrato impresso (x = cliente, y = contrato, z = qual papel)
+    anexarDoc(x, y, z) {
+      const c = clienteId(x);
+      if (!c || !L.DOCS_CONTRATO.includes(z) || !(c.contratos || []).some((f) => L.idContrato(f) === y)) return;
+      abrirModal({ tipo: 'anexos', dono: c.id, doc: z, ref: y, erros: {}, arquivo: null, tipoArq: null, gravando: false, f: { nome: t('doc_' + z), data: hojeData() } });
     },
     salvarAnexo() { salvarAnexo(); },
     abrirAnexo(x) { abrirAnexo(x, false); },
@@ -6746,7 +6989,7 @@ window.LOGO_MARCA = {
     if (e.detail > 1 && el.dataset.acao === 'etapaAvancar') return; // 2º clique do duplo não confirma a reserva
     const acao = ACOES[el.dataset.acao];
     if (!acao) { console.warn('[volante] botão sem ação conhecida:', el.dataset.acao); return; }
-    acao(el.dataset.x, el.dataset.y);
+    acao(el.dataset.x, el.dataset.y, el.dataset.z);
   });
 
   // assinatura na tela: desenha com dedo ou mouse; guarda só números (sem imagem)
@@ -6929,7 +7172,12 @@ window.LOGO_MARCA = {
         const n = Number(el.value.trim());
         if (!/^\d{1,3}$/.test(el.value.trim()) || n < 1 || n > 500) UI.sim.erros.n = true;
         else { UI.sim.n = n; delete UI.sim.erros.n; }
-      } else if (['custo', 'diaria', 'fipe'].includes(k)) {
+      } else if (SIM_PCT.includes(k)) {
+        const v = el.value.trim().replace(',', '.');
+        if (v === '') { UI.sim[k] = null; delete UI.sim.erros[k]; }
+        else if (!/^\d{1,3}(\.\d)?$/.test(v) || Number(v) > 100) UI.sim.erros[k] = true;
+        else { UI.sim[k] = Number(v); delete UI.sim.erros[k]; }
+      } else if (SIM_REAIS.includes(k)) {
         const v = L.validarDinheiro(el.value, 0, 500000000, null);
         if (v === null && el.value.trim() !== '') UI.sim.erros[k] = true;
         else { UI.sim[k] = v; delete UI.sim.erros[k]; }
