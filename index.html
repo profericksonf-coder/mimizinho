@@ -794,6 +794,127 @@ tr.sim-total td { font-weight: 700; border-top: 2px solid var(--linha); }
   .kpi b i { display: block; }
 }
 
+/* ---------- v6.13 (07/12/2026, auditoria etapa 2): celular ----------
+   Item 7: no celular as abas de cima viram uma barra fixa embaixo (Hoje, Clientes, Frota, Manutenção, Mais).
+   No computador nada muda: a barra de baixo nem aparece. */
+[hidden] { display: none !important; }
+.bb-caixa, .titulo-cel { display: none; }
+@media (max-width: 700px) {
+  .sup-painel .abas-painel { display: none; }
+  .titulo-cel { display: block; font: 600 1.3rem/1.2 var(--f-texto); letter-spacing: -.01em; }
+  .painel-miolo { padding-block: 14px 20px; }
+  .bb-caixa { display: block; position: relative; flex: none; z-index: 15; }
+  .barra-baixo { position: relative; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; background: var(--sup); border-top: 1px solid var(--linha);
+    padding: 4px max(4px, env(safe-area-inset-right, 0px)) calc(4px + env(safe-area-inset-bottom, 0px)) max(4px, env(safe-area-inset-left, 0px)); }
+  .barra-baixo button { position: relative; min-width: 0; min-height: 54px; background: none; border: 0; border-radius: 10px; padding: 6px 2px 4px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+    font: 500 .7rem/1.1 var(--f-texto); color: var(--apagado); -webkit-tap-highlight-color: transparent; }
+  .barra-baixo button span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .barra-baixo button[aria-pressed="true"] { color: var(--tinta); font-weight: 700; }
+  .barra-baixo button[aria-pressed="true"]::before { content: ""; position: absolute; top: -4px; left: 50%; width: 28px; height: 3px; margin-left: -14px; border-radius: 0 0 3px 3px; background: var(--placa); }
+  .barra-baixo button[aria-pressed="true"] svg { color: var(--ok); }
+  .barra-baixo b { position: absolute; top: 3px; left: calc(50% + 6px); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--placa); color: var(--refletivo); font: 700 .7rem/18px var(--f-texto); text-align: center; }
+  .bb-fundo { position: fixed; inset: 0; background: rgba(10, 12, 15, .5); }
+  .bb-folha { position: absolute; left: 0; right: 0; bottom: 100%; background: var(--sup); border-top: 1px solid var(--linha); border-radius: 16px 16px 0 0; padding: 14px max(12px, env(safe-area-inset-right, 0px)) 8px max(12px, env(safe-area-inset-left, 0px));
+    display: flex; flex-direction: column; gap: 2px; box-shadow: 0 -8px 24px rgba(10, 12, 15, .18); }
+  .bb-folha .rotulo { padding: 0 8px 6px; }
+  .bb-folha:focus { outline: none; }
+  .bb-folha button { display: flex; align-items: center; gap: 14px; min-height: 52px; padding: 0 10px; background: none; border: 0; border-radius: 10px; font: 500 1rem/1.2 var(--f-texto); color: var(--tinta); text-align: left; }
+  .bb-folha button svg { color: var(--apagado); flex: none; }
+  .bb-folha button[aria-pressed="true"] { background: var(--sup-2); font-weight: 700; }
+  .bb-folha button[aria-pressed="true"] svg { color: var(--ok); }
+  .aviso { bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
+}
+
+/* Itens 9 e 10: cartão do cliente resumido, busca e filtros (vale no celular e no computador) */
+.manut-lista { align-items: start; }
+.cl-cab .cl-carro { font-size: .88rem; }
+.cl-cab .cl-carro strong { font: 600 .92rem/1.3 var(--f-texto); color: var(--tinta); }
+.cl-filtros { flex-wrap: wrap; overflow: visible; }
+.cl-principais { align-items: center; flex-wrap: nowrap; }
+.cl-principais .botao { flex: 0 1 auto; min-width: 0; padding-inline: 12px; }
+.cl-ver { flex: none; }
+.cl-ver { margin-left: auto; }
+.cl-tudo { display: flex; flex-direction: column; gap: 8px; min-width: 0; border-top: 1px solid var(--linha); padding-top: 10px; }
+.cl-tudo > small { color: var(--apagado); overflow-wrap: anywhere; }
+.cl-tudo > small strong { color: var(--tinta); }
+.cl-busca { display: flex; gap: 8px; align-items: center; }
+.cl-busca input { flex: 1; min-width: 0; min-height: 44px; padding: 9px 12px 9px 40px; border: 1px solid var(--linha); border-radius: 10px; font-size: 16px; color: var(--tinta); -webkit-appearance: none; appearance: none;
+  background: var(--sup) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23808A8E' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='6.5'/%3E%3Cpath d='M16 16l4.5 4.5'/%3E%3C/svg%3E") 12px 50% / 20px 20px no-repeat; }
+.cl-busca input::placeholder { color: var(--apagado); }
+.cl-busca input::-webkit-search-cancel-button { display: none; }
+.chip b { font-weight: 600; margin-left: 5px; opacity: .65; }
+.mt-acoes { display: contents; }
+.mt-corpo { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.sim-avancado { display: contents; }
+@media (min-width: 701px) { .so-cel { display: none !important; } }
+
+/* Itens 12 e 13: só no celular. Manutenção recolhida, tabelas em cartões e simulador com os campos extras fechados. */
+@media (max-width: 700px) {
+  .cel-recolhe:not(.aberto) { display: none; }
+  .cl-principais .botao { flex: 1 1 auto; padding-inline: 12px; }
+  .mt-resumo { display: flex; flex-direction: column; gap: 2px; }
+  .mt-rec.aberto .mt-resumo { display: none; }
+  .mt-acoes { display: flex; gap: 8px; align-items: center; }
+  .mt-acoes .botao { flex: 1 1 auto; padding-inline: 12px; }
+  /* tabela vira lista de cartões: cada linha um cartão, o rótulo da coluna vem em cima do valor (attr data-rot) */
+  .cel-cartoes, .cel-cartoes tbody { display: block; }
+  .cel-cartoes thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .cel-cartoes tr { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 12px; padding: 12px; border-bottom: 1px solid var(--linha); }
+  .cel-cartoes tbody tr:last-child { border-bottom: 0; }
+  .cel-cartoes td { display: block; padding: 0; border: 0; white-space: normal; text-align: left; flex: 1 1 28%; min-width: 0; font-variant-numeric: tabular-nums; }
+  .cel-cartoes td[data-rot]::before { content: attr(data-rot); display: block; font-size: .76rem; line-height: 1.25; color: var(--apagado); font-weight: 400; }
+  .cel-cartoes td.cc-titulo { flex: 1 1 40%; font-weight: 600; font-size: 1rem; align-self: center; }
+  .cel-cartoes td.cc-titulo small { font-weight: 400; }
+  .cel-cartoes td.cc-pos { flex: 0 0 auto; align-self: center; color: var(--apagado); }
+  .cel-cartoes td.cc-destaque { flex: 0 0 auto; order: -1; margin-left: auto; text-align: right; font-weight: 700; font-size: 1rem; }
+  .cel-cartoes td.cc-destaque::before { text-align: right; }
+  .cel-cartoes td.cc-pos, .cel-cartoes td.cc-titulo { order: -2; }
+  .tabela.cel-cartoes td.num:not(.cc-destaque) { text-align: left; }
+  .cel-cartoes td.cc-acoes { flex: 1 1 100%; }
+  .cel-cartoes td.cc-acoes .acoes-linha { justify-content: flex-start; }
+  .cel-cartoes td.cc-acoes .fino { flex: 1 1 0; }
+  .cc-frota td:first-child { flex: 0 0 auto; order: -3; align-self: center; }
+  .tabela.rank.cel-cartoes tr.topo-rank td, .tabela.rank.cel-cartoes tr.fundo-rank td { background: none; }
+  .tabela.rank.cel-cartoes tr.topo-rank { box-shadow: inset 3px 0 0 var(--verde); }
+  .tabela.rank.cel-cartoes tr.fundo-rank { box-shadow: inset 3px 0 0 var(--pare); }
+  .cel-cartoes tr.sim-total td { border-top: 0; }
+  .cel-cartoes tr.sim-total { background: var(--sup-2); }
+  .tabela.cel-cartoes tbody tr:hover td { background: none; }
+}
+
+/* Item 13 (continuação): cartão fechado mostra só o principal; o toque na linha (ou na setinha) abre o resto */
+.cc-btn { width: 44px; min-height: 44px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--apagado); display: inline-flex; align-items: center; justify-content: center; }
+.cc-btn svg { transition: transform .15s ease; }
+.cc-btn[aria-expanded="true"] svg { transform: rotate(180deg); }
+@media (max-width: 700px) {
+  .cel-cartoes tr.cc-fecha { cursor: pointer; align-items: center; padding-block: 7px; -webkit-tap-highlight-color: transparent; }
+  .cel-cartoes tr.cc-fecha:not(.aberto) td.cc-extra { display: none; }
+  .cel-cartoes td.cc-ver { flex: 0 0 44px; order: -1; }
+  .cel-cartoes td.cc-ver + td, .cel-cartoes tr.cc-fecha td.cc-destaque { align-self: center; }
+  /* rótulo na mesma linha do valor (lista de gastos do simulador): "Seguro ......... Por mês R$ 1.200,00" */
+  .cc-linha td[data-rot]::before { display: inline; margin-right: 6px; }
+  .cc-linha tr { gap: 2px 12px; }
+  .cc-linha td[data-rot]:not(.cc-destaque) { flex: 0 1 auto; font-size: .84rem; color: var(--apagado); text-align: left; white-space: nowrap; }
+  .cc-linha td[data-rot-cel]::before { content: attr(data-rot-cel); }
+  .cc-linha td.cc-titulo { flex: 1 1 40%; }
+  .cc-linha td.cc-destaque { white-space: nowrap; }
+  .cc-linha tr::after { content: ""; flex: 1 1 0; }
+  .cc-linha td.cc-titulo { font-size: .95rem; }
+  .cc-linha td.cc-destaque { font-size: .95rem; }
+  /* frota: placa à esquerda, carro e situação no meio, setinha à direita; aberto mostra km e os botões */
+  .cc-frota tr { display: grid; grid-template-columns: auto minmax(0, 1fr) 44px; grid-template-areas: "placa carro ver" "placa sit ver"; gap: 2px 12px; }
+  .cc-frota tr.aberto { grid-template-areas: "placa carro ver" "placa sit ver" "km km km" "acoes acoes acoes"; }
+  .cc-frota td.cc-placa { grid-area: placa; }
+  .cc-frota td.cc-titulo { grid-area: carro; align-self: end; }
+  .cc-frota td.cc-sit { grid-area: sit; align-self: start; }
+  .cc-frota td.cc-ver { grid-area: ver; }
+  .cc-frota td.cc-km { grid-area: km; margin-top: 8px; }
+  .cc-frota td.cc-km::before { display: inline; margin-right: 6px; }
+  .cc-frota td.cc-loja { grid-column: 1 / -1; }
+  .cc-frota td.cc-acoes { grid-area: acoes; margin-top: 6px; }
+  .cc-frota tr:not(.aberto) td.cc-titulo small { display: none; }
+}
+
 </style>
 <div id="app" class="app"></div>
 <div id="modal"></div>
@@ -1243,6 +1364,24 @@ tr.sim-total td { font-weight: 700; border-top: 2px solid var(--linha); }
     const d = String(cpf || '').replace(/\D/g, '');
     if (d.length !== 11) return null;
     return (clientes || []).find((c) => c.id !== ignorarId && String(c.cpf || '').replace(/\D/g, '') === d) || null;
+  }
+  /* busca da lista de clientes (07/12/2026): acha por nome, CPF, telefone ou placa, sem ligar pra acento, maiúscula ou pontuação */
+  const semAcento = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  const soLetraNumero = (s) => semAcento(s).replace(/[^a-z0-9]/g, '');
+  // texto onde a busca procura: os campos como estão + cada um "colado" (CPF sem ponto, placa sem traço, telefone sem parêntese)
+  function textoBuscaCliente(c, carro) {
+    const campos = [c.nome, c.cpf, c.fone, c.email, carro];
+    return `${campos.map(semAcento).join(' ')} ${campos.map(soLetraNumero).join(' ')}`.trim();
+  }
+  // todas as palavras digitadas têm que aparecer (em qualquer ordem); busca vazia mostra todo mundo
+  function buscaCasa(texto, termo) {
+    const palavras = semAcento(termo).split(' ').filter(Boolean);
+    return palavras.every((w) => { const colado = soLetraNumero(w); return texto.includes(w) || (colado.length > 0 && texto.includes(colado)); });
+  }
+  // em que filtros o cliente entra: comCarro (aluguel em andamento), atrasados (semana vencida sem pagar), semCarro (nunca alugou ou já devolveu)
+  function gruposCliente(c, recebimentos, hoje) {
+    const ativo = !!c.unidade && !aluguelTerminou(c, hoje), pag = lembretePagamento(c, recebimentos, hoje);
+    return [ativo ? 'comCarro' : 'semCarro', ...(pag && pag.estado === 'atrasado' ? ['atrasados'] : [])];
   }
   // o aluguel atual já acabou (devolução no passado ou hoje): dá pra começar outro sem perder nada
   function aluguelTerminou(c, hoje) {
@@ -1830,7 +1969,7 @@ tr.sim-total td { font-weight: 700; border-top: 2px solid var(--linha); }
     TIPOS_MANUTENCAO, normalizarPlaca, placaValida, validarValor, validarCarro, validarManutencao, validarIntervalo,
     situacaoTroca, gastoManutencao, valorPorExtenso, validarCampoEmpresa, CAMPOS_EMPRESA, FILTROS, OLEOS, OLEOS_DO_MOTOR, FREIOS, qualOleo, situacaoCaucao, validarAcertoCaucao, caucoesGuardadas, parcelasCaucao, somarMeses, PERIODOS_CAUCAO, MAX_PARCELAS_CAUCAO,
     PRAZO_PADRAO_DIAS, valorNaSemana, inicioPeriodo, validarRenovacao, inicioCarro, validarEncerrar, validarTroca,
-    CAMPOS_ALUGUEL, CAMPOS_CAUCAO, MAX_ALUGUEIS, clientePorCpf, aluguelTerminou, arquivoDoAluguel, historicoCliente, CAMPOS_CONTRATO, CONTRATO_PADRAO, validarCampoContrato, contratoCfg,
+    CAMPOS_ALUGUEL, CAMPOS_CAUCAO, MAX_ALUGUEIS, clientePorCpf, textoBuscaCliente, buscaCasa, gruposCliente, aluguelTerminou, arquivoDoAluguel, historicoCliente, CAMPOS_CONTRATO, CONTRATO_PADRAO, validarCampoContrato, contratoCfg,
     TIPOS_CUSTO, CUSTOS_ANUAIS, validarDinheiro, validarFipe, validarAliquota, ipva, validarCusto, validarFixo, somarMes,
     custoNoMes, custoCobreMes, totalFixos, fixoPorCarro, margemCarro, margemFrota, simular, projetar, custosPorItem, ITENS_CARRO, aluguelHoje, mesesFechados, DOCS_CONTRATO, contratoPendente, idContrato,
     digitoRenavam, renavamValido, diasEntre, diaDaSemana, dataValida, CATEGORIAS_CNH, validarCliente, situacaoCnh,
@@ -2265,6 +2404,7 @@ tr.sim-total td { font-weight: 700; border-top: 2px solid var(--linha); }
     novaReservaAviso: 'Nova reserva {c}: {n}',
     alteradaAviso: 'Reserva {c} alterada',
     abaHoje: 'Hoje',
+    bbMais: 'Mais', bbOutras: 'Outras telas', bbNav: 'Telas do app', ccAbrir: 'Ver detalhes de {n}', ccFechar: 'Fechar detalhes de {n}',
     abaQuadro: 'Quadro da frota',
     abaReservasPainel: 'Reservas',
     abaFrota: 'Frota',
@@ -2393,6 +2533,7 @@ tr.sim-total td { font-weight: 700; border-top: 2px solid var(--linha); }
     kmAtual: '{n} km',
     gastoCarro: 'Gasto: {v}',
     registrarManut: 'Registrar manutenção',
+    mtOleo: 'Óleo: {s}', mtVer: 'Ver tudo ({n})',
     semManutRegistro: 'Nenhuma manutenção registrada.',
     apagarManut: 'Apagar',
     apagarManutCerteza: 'Apagar mesmo?',
@@ -2499,6 +2640,7 @@ tr.sim-total td { font-weight: 700; border-top: 2px solid var(--linha); }
     prParcelaNova: 'Parcela mensal de cada carro novo (R$)', prParcelaNovaAjuda: 'Deixe 0 se for comprar à vista.',
     prConta: 'Como a conta é feita: entra = carros × % alugados × aluguel semanal × 52 semanas ÷ 12. Sobra no caixa = entra − tudo que sai. Lucro real = sobra no caixa − desvalorização dos carros. "Se paga em" não conta o valor de venda do carro usado. É uma estimativa: os gastos crescem na mesma proporção da frota e o custo fixo fica igual até você mudar.',
     simTituloIpva: 'Custo por carro e economia de IPVA',
+    prPorCarroCurto: 'Por carro', simMais: 'Mostrar os outros números da conta', simMenos: 'Esconder os outros números',
     simQuantos: 'Quantidade de carros',
     simNCarros: '{n} carros',
     simFrotaHoje: 'Hoje a frota tem {n} carros.',
@@ -2750,6 +2892,10 @@ tr.sim-total td { font-weight: 700; border-top: 2px solid var(--linha); }
     ant_nao: 'Antecedentes não verificados',
     clCarro: 'Carro: {c}',
     clSemCarro: 'Sem carro no momento',
+    clValorCurto: '{v} por semana', clVerTudo: 'Ver tudo', clFechar: 'Fechar', clMaisAcoes: 'Mais ações', clTerminouSelo: 'Contrato terminou em {d}',
+    clBusca: 'Buscar por nome, CPF ou placa', clLimpar: 'Limpar', clFiltrar: 'Filtrar clientes',
+    clFiltro_todos: 'Todos', clFiltro_comCarro: 'Com carro', clFiltro_atrasados: 'Atrasados', clFiltro_semCarro: 'Sem carro',
+    clNenhumAchado: 'Nenhum cliente com essa busca. Confira o que digitou ou toque em "Todos".',
     clCarroRemovido: 'carro fora da frota',
     clPeriodo: 'Entrega {e} · devolução {d}',
     clSemDevolucao: 'sem data',
@@ -3765,6 +3911,8 @@ window.LOGO_MARCA = {
     erroFixo: {}, erroConfig: {}, erroEmpresa: {}, erroContrato: {}, certezaRenovacao: null, certezaCusto: null, certezaFixo: null,
     // clientes, anexos e lembretes (dono)
     kmLembrete: {}, erroKmLembrete: {}, certezaPagamento: null, certezaAnexo: null, certezaContrato: null,
+    // v6.13 (celular): menu "Mais" da barra de baixo, cartões abertos, busca e filtro de clientes, campos avançados do simulador
+    maisAberto: false, clienteAberto: {}, buscaCliente: '', filtroCliente: 'todos', manutAberto: {}, simMais: false, linhaAberta: {},
   };
   // campos do simulador: em reais e em %
   function simPadrao() { return { n: 10, ...Object.fromEntries([...SIM_REAIS, ...SIM_PCT].map((k) => [k, null])), erros: {} }; }
@@ -4612,22 +4760,28 @@ window.LOGO_MARCA = {
         </tr>`).join('')}</tbody></table></div>` : `<p class="vazio">${t('nenhumaReserva')}</p>`}`;
   }
 
+  // v6.13 (auditoria item 13): no celular a linha da tabela vira um cartão fechado com o que importa; toque abre o resto
+  const linhaCls = (chave) => `cc-fecha${UI.linhaAberta[chave] ? ' aberto' : ''}`;
+  const linhaVer = (chave, nome) => `<td class="cc-ver so-cel"><button class="cc-btn" data-acao="verLinha" data-x="${esc(chave)}" aria-expanded="${!!UI.linhaAberta[chave]}" aria-label="${esc(t(UI.linhaAberta[chave] ? 'ccFechar' : 'ccAbrir', { n: nome }))}">
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button></td>`;
+
   function frotaLista() {
     const carros = E.unidades.filter((u) => naLoja(u.local));
     const variasLojas = D.LOCAIS.length > 1; // loja única: a coluna "Loja" não informa nada (e cortava no celular)
     return `${filtroLojas()}<div class="frota-topo"><button class="botao verde" data-acao="novoCarro">+ ${t('cadastrarCarro')}</button></div>
-      <div class="tabela-rolo" id="rolo-frota" tabindex="0"><table class="tabela">
+      <div class="tabela-rolo" id="rolo-frota" tabindex="0"><table class="tabela cel-cartoes cc-frota">
       <thead><tr><th>${t('placaCarro')}</th><th>${t('colCarro')}</th>${variasLojas ? `<th>${t('colLocal')}</th>` : ''}<th class="num">${t('colKm')}</th><th>${t('colSituacao')}</th><th></th></tr></thead>
       <tbody>${carros.map((u) => {
         const estado = L.estadoCarro(E, u, hojeData());
         const botao = estado === 'alugado' ? `<button class="fino" disabled>${t('mandarManutencao')}</button>`
           : estado === 'disponivel' ? `<button class="fino" data-acao="manutencao" data-x="${u.id}">${t('mandarManutencao')}</button>`
           : `<button class="fino" data-acao="liberar" data-x="${u.id}">${t('liberar')}</button>`;
-        return `<tr>
-          <td>${placaHTML(u.placa)}</td><td>${esc(modelo(u.modelo).nome)}<small>${t('cat_' + modelo(u.modelo).cat)} · ${esc(u.ano)}${u.cor ? ` · ${esc(u.cor)}` : ''}</small></td>${variasLojas ? `<td>${esc(local(u.local).nome)}</td>` : ''}
-          <td class="num">${esc(Number(u.km).toLocaleString(LOCALE))}</td>
-          <td><span class="selo car-${estado}">${t('car_' + estado)}</span></td>
-          <td><span class="acoes-linha">${botao}<button class="fino" data-acao="editarCarro" data-x="${u.id}">${t('editarCarro')}</button></span></td>
+        return `<tr class="${linhaCls('frota:' + u.id)}" data-acao="verLinha" data-x="frota:${u.id}">
+          <td class="cc-placa">${placaHTML(u.placa)}</td><td class="cc-titulo">${esc(modelo(u.modelo).nome)}<small>${t('cat_' + modelo(u.modelo).cat)} · ${esc(u.ano)}${u.cor ? ` · ${esc(u.cor)}` : ''}</small></td>${variasLojas ? `<td class="cc-extra cc-loja" data-rot="${t('colLocal')}">${esc(local(u.local).nome)}</td>` : ''}
+          <td class="num cc-extra cc-km" data-rot="${t('colKm')}">${esc(Number(u.km).toLocaleString(LOCALE))}</td>
+          <td class="cc-sit"><span class="selo car-${estado}">${t('car_' + estado)}</span></td>
+          <td class="cc-acoes cc-extra"><span class="acoes-linha">${botao}<button class="fino" data-acao="editarCarro" data-x="${u.id}">${t('editarCarro')}</button></span></td>
+          ${linhaVer('frota:' + u.id, u.placa)}
         </tr>`;
       }).join('')}</tbody></table></div>`;
   }
@@ -4657,10 +4811,12 @@ window.LOGO_MARCA = {
     });
   }
 
+  const trocaTxt = (s) => (s.estado === 'semRegistro' ? t('trSemRegistroTxt')
+    : t(s.faltam > 0 ? 'trFaltam' : 'trPassou', { p: fmtNum(s.proximaKm), f: fmtNum(Math.abs(s.faltam)) }));
+
   function blocoTroca(u, tipo, s) {
     const chave = `${u.id}-${tipo}`, erro = UI.erroIntervalo[chave], id = `int-${tipo}-${u.id}`;
-    const txt = s.estado === 'semRegistro' ? t('trSemRegistroTxt')
-      : t(s.faltam > 0 ? 'trFaltam' : 'trPassou', { p: fmtNum(s.proximaKm), f: fmtNum(Math.abs(s.faltam)) });
+    const txt = trocaTxt(s);
     const porData = s.estado === 'semRegistro' ? ''
       : `<small>${esc(t('trUltima', { d: dataBR(s.ultimaData) }))}</small><small>${esc(t(s.diasFaltam > 0 ? 'trData' : 'trDataPassou', { d: dataBR(s.proximaData), n: Math.abs(s.diasFaltam) }))}</small>`;
     return `<div class="troca tr-${s.estado}">
@@ -4679,17 +4835,23 @@ window.LOGO_MARCA = {
     : r.tipo === 'filtro' && r.filtro !== undefined ? t('filtro_' + (r.filtro || ''))
     : r.tipo === 'freio' && r.freio ? t('freio_' + r.freio) : t('troca_' + r.tipo));
 
-  function cartaoManut({ u, oleo }) {
-    const m = modelo(u.modelo);
+  // v6.13 (auditoria item 12): na aba Manutenção, no celular, o cartão abre recolhido (só o alerta do óleo) e
+  // "Ver tudo" mostra o intervalo e o histórico. `recolhe` só vem da aba; na Ficha do carro o cartão continua inteiro.
+  function cartaoManut({ u, oleo }, recolhe) {
+    const m = modelo(u.modelo), aberto = !!UI.manutAberto[u.id];
     const regs = E.manutencoes.filter((r) => r.unidade === u.id).sort((a, b) => b.data.localeCompare(a.data) || b.km - a.km);
-    return `<article class="manut-cartao">
+    return `<article class="manut-cartao${recolhe ? ` mt-rec${aberto ? ' aberto' : ''}` : ''}">
       <div class="manut-cab">${placaHTML(u.placa)}<div><strong>${esc(m.nome)}</strong><small>${esc(t('kmAtual', { n: fmtNum(u.km) }))} · ${esc(u.ano)}</small></div>
         <b class="manut-gasto">${esc(t('gastoCarro', { v: moeda(L.gastoManutencao(E.manutencoes, u.id)) }))}</b></div>
+      ${recolhe ? `<div class="mt-resumo so-cel"><span class="selo ${SELO_TROCA[oleo.estado]}">${esc(t('mtOleo', { s: t('tr_' + oleo.estado) }))}</span><small>${esc(trocaTxt(oleo))}</small></div>` : ''}
+      <div class="mt-corpo${recolhe ? ` cel-recolhe${aberto ? ' aberto' : ''}` : ''}" id="mt-tudo-${u.id}">
       <div class="trocas">${blocoTroca(u, 'oleo', oleo)}</div>
       ${regs.length ? `<ul class="manut-regs">${regs.map((r) => `<li><span><strong>${esc(nomeManut(r))}</strong> · ${esc(fmtDataAno.format(L.ms(`${r.data}T00:00`)))} · ${esc(fmtNum(r.km))} km · ${esc(moeda(r.valor))}${r.obs ? `<small>${esc(r.obs)}</small>` : ''}</span>
         <button class="fino" data-acao="apagarManut" data-x="${r.id}">${t(UI.certezaManut === r.id ? 'apagarManutCerteza' : 'apagarManut')}</button></li>`).join('')}</ul>`
         : `<p class="nota">${t('semManutRegistro')}</p>`}
-      <button class="botao linha" data-acao="novaManut" data-x="${u.id}">${t('registrarManut')}</button>
+      </div>
+      <span class="mt-acoes"><button class="botao linha" data-acao="novaManut" data-x="${u.id}">${t('registrarManut')}</button>
+        ${recolhe ? `<button class="fino so-cel" data-acao="verManut" data-x="${u.id}" aria-expanded="${aberto}" aria-controls="mt-tudo-${u.id}">${esc(aberto ? t('clFechar') : t('mtVer', { n: regs.length }))}</button>` : ''}</span>
     </article>`;
   }
 
@@ -4703,7 +4865,7 @@ window.LOGO_MARCA = {
         ${perto ? `<span class="selo atencao">${esc(t('manutPerto', { n: perto }))}</span>` : ''}
         <span class="selo">${esc(t('manutTotalGeral', { v: moeda(total) }))}</span>
       </div>
-      <div class="manut-lista">${lista.map(cartaoManut).join('')}</div>`;
+      <div class="manut-lista">${lista.map((x) => cartaoManut(x, true)).join('')}</div>`;
   }
 
   /* ---------- ficha do carro, custos, margem, simulador e configurações (dono) ---------- */
@@ -4841,11 +5003,11 @@ window.LOGO_MARCA = {
     const f = L.margemFrota(E, UI.mes);
     const linhas = f.carros.map((mg, i) => {
       const u = E.unidades.find((x) => x.id === mg.unidade), pos = i === 0 ? 'topo-rank' : i === f.carros.length - 1 ? 'fundo-rank' : '';
-      return `<tr class="${pos}"><td class="mono">${i + 1}º</td>
-        <td><button class="link" data-acao="verFicha" data-x="${u.id}">${esc(u.placa)}</button><small>${esc(modelo(u.modelo).nome)}</small></td>
-        <td class="num">${esc(moeda(mg.receita))}${!D.CONFIG.reservas && !mg.diarias ? '' : `<small>${esc(t('mgDiarias', { n: mg.diarias }))}</small>`}</td>
-        <td class="num">${esc(moeda(mg.custoCarro))}</td><td class="num">${esc(moeda(mg.fixo))}</td>
-        <td class="num">${moedaSinal(mg.lucro)}</td><td class="num">${esc(margemTxt(mg.margem))}</td></tr>`;
+      return `<tr class="${pos} ${linhaCls('margem:' + u.id)}" data-acao="verLinha" data-x="margem:${u.id}"><td class="mono cc-pos">${i + 1}º</td>
+        <td class="cc-titulo"><button class="link" data-acao="verFicha" data-x="${u.id}">${esc(u.placa)}</button><small>${esc(modelo(u.modelo).nome)}</small></td>
+        <td class="num cc-extra" data-rot="${t('mgColReceita')}">${esc(moeda(mg.receita))}${!D.CONFIG.reservas && !mg.diarias ? '' : `<small>${esc(t('mgDiarias', { n: mg.diarias }))}</small>`}</td>
+        <td class="num cc-extra" data-rot="${t('mgColCustos')}">${esc(moeda(mg.custoCarro))}</td><td class="num cc-extra" data-rot="${t('mgColFixo')}">${esc(moeda(mg.fixo))}</td>
+        <td class="num cc-destaque" data-rot="${t('mgLucro')}">${moedaSinal(mg.lucro)}</td><td class="num cc-extra" data-rot="${t('mgMargem')}">${esc(margemTxt(mg.margem))}</td>${linhaVer('margem:' + u.id, u.placa)}</tr>`;
     }).join('');
     const melhor = f.carros[0], pior = f.carros[f.carros.length - 1];
     const placaDe = (mg) => E.unidades.find((x) => x.id === mg.unidade).placa;
@@ -4862,7 +5024,7 @@ window.LOGO_MARCA = {
         <span class="selo pare">${esc(t('mgPior', { p: placaDe(pior), v: moeda(pior.lucro) }))}</span>
         <button class="fino" data-acao="novoCusto" data-x="${esc(UI.fichaId || '')}">+ ${t('lancarCusto')}</button></div>` : ''}
       <p class="nota">${t(!D.CONFIG.reservas && !f.carros.some((mg) => mg.reservas || mg.diarias) ? 'mgAjudaSemanal' : 'mgAjuda')}</p>
-      ${linhas ? `<div class="tabela-rolo" id="rolo-margem" tabindex="0"><table class="tabela rank">
+      ${linhas ? `<div class="tabela-rolo" id="rolo-margem" tabindex="0"><table class="tabela rank cel-cartoes cc-margem">
         <thead><tr><th></th><th>${t('colCarro')}</th><th class="num">${t('mgColReceita')}</th><th class="num">${t('mgColCustos')}</th><th class="num">${t('mgColFixo')}</th><th class="num">${t('mgLucro')}</th><th class="num">${t('mgMargem')}</th></tr></thead>
         <tbody>${linhas}</tbody></table></div>` : `<p class="vazio">${t('semCarros')}</p>`}
       ${fixosBloco()}`;
@@ -4916,18 +5078,17 @@ window.LOGO_MARCA = {
         ${kpi('prRetorno', mesesTxt(p), p.investimento ? t('prRetornoTxt') : '')}
       </div>
       <h3 class="rotulo">${esc(t('prOnde', { n: s.n }))}</h3>
-      <div class="tabela-rolo" id="rolo-itens" tabindex="0"><table class="tabela rank">
+      <div class="tabela-rolo" id="rolo-itens" tabindex="0"><table class="tabela rank cel-cartoes cc-linha cc-itens">
         <thead><tr><th>${t('prItem')}</th><th class="num">${t('prPorMes')}</th><th class="num">${t('prPorCarro')}</th><th class="num">${t('prPorAno')}</th></tr></thead>
-        <tbody>${p.itens.map(([k, v]) => `<tr><td>${esc(t('pr_' + k))}</td><td class="num">${esc(moeda(v))}</td><td class="num">${esc(moeda(Math.round(v / s.n)))}</td><td class="num">${esc(moeda(v * 12))}</td></tr>`).join('')}
-          <tr class="sim-total"><td>${t('prTotalSai')}</td><td class="num">${esc(moeda(p.custos))}</td><td class="num">${esc(moeda(Math.round(p.custos / s.n)))}</td><td class="num">${esc(moeda(p.custos * 12))}</td></tr>
-          <tr><td>${t('prDeprec')}</td><td class="num">${esc(moeda(p.deprec))}</td><td class="num">${esc(moeda(Math.round(p.deprec / s.n)))}</td><td class="num">${esc(moeda(p.deprec * 12))}</td></tr></tbody>
+        <tbody>${[...p.itens.map(([k, v]) => ['', t('pr_' + k), v]), ['sim-total', t('prTotalSai'), p.custos], ['', t('prDeprec'), p.deprec]].map(([cls, nome, v]) =>
+          `<tr class="${cls}"><td class="cc-titulo">${esc(nome)}</td><td class="num cc-destaque" data-rot="${t('prPorMes')}">${esc(moeda(v))}</td><td class="num" data-rot="${t('prPorCarro')}" data-rot-cel="${t('prPorCarroCurto')}">${esc(moeda(Math.round(v / s.n)))}</td><td class="num" data-rot="${t('prPorAno')}">${esc(moeda(v * 12))}</td></tr>`).join('')}</tbody>
       </table></div>
       <h3 class="rotulo">${t('prCompara')}</h3>
-      <div class="tabela-rolo" id="rolo-proj" tabindex="0"><table class="tabela rank">
+      <div class="tabela-rolo" id="rolo-proj" tabindex="0"><table class="tabela rank cel-cartoes cc-proj">
         <thead><tr><th>${t('simColCarros')}</th><th class="num">${t('prReceita')}</th><th class="num">${t('prCustos')}</th><th class="num">${t('prCaixa')}</th><th class="num">${t('prLucro')}</th><th class="num">${t('prAno')}</th><th class="num">${t('prInvest')}</th><th class="num">${t('prRetorno')}</th></tr></thead>
-        <tbody>${ns.map((n) => { const x = proj(n); return `<tr class="${n === s.n ? 'topo-rank' : ''}"><td>${esc(t('simNCarros', { n }))}${n === base.n ? `<small>${t('simHoje')}</small>` : ''}</td>
-          <td class="num">${esc(moeda(x.receita))}</td><td class="num">${esc(moeda(x.custos))}</td><td class="num${sinal(x.caixa)}">${esc(moeda(x.caixa))}</td><td class="num${sinal(x.lucro)}">${esc(moeda(x.lucro))}</td><td class="num${sinal(x.ano)}">${esc(moeda(x.ano))}</td>
-          <td class="num">${x.investimento ? esc(moeda(x.investimento)) : '–'}</td><td class="num">${esc(mesesTxt(x))}</td></tr>`; }).join('')}</tbody>
+        <tbody>${ns.map((n) => { const x = proj(n); return `<tr class="${n === s.n ? 'topo-rank ' : ''}${linhaCls('proj:' + n)}" data-acao="verLinha" data-x="proj:${n}"><td class="cc-titulo">${esc(t('simNCarros', { n }))}${n === base.n ? `<small>${t('simHoje')}</small>` : ''}</td>
+          <td class="num cc-extra" data-rot="${t('prReceita')}">${esc(moeda(x.receita))}</td><td class="num cc-extra" data-rot="${t('prCustos')}">${esc(moeda(x.custos))}</td><td class="num cc-extra${sinal(x.caixa)}" data-rot="${t('prCaixa')}">${esc(moeda(x.caixa))}</td><td class="num cc-destaque${sinal(x.lucro)}" data-rot="${t('prLucro')}">${esc(moeda(x.lucro))}</td><td class="num cc-extra${sinal(x.ano)}" data-rot="${t('prAno')}">${esc(moeda(x.ano))}</td>
+          <td class="num cc-extra" data-rot="${t('prInvest')}">${x.investimento ? esc(moeda(x.investimento)) : '–'}</td><td class="num cc-extra" data-rot="${t('prRetorno')}">${esc(mesesTxt(x))}</td>${linhaVer('proj:' + n, t('simNCarros', { n }))}</tr>`; }).join('')}</tbody>
       </table></div>
       <p class="nota">${t('prConta')}</p>`;
     const ocup = r.equilibrio === null ? null : Math.round((r.equilibrio / 30) * 100);
@@ -4948,6 +5109,8 @@ window.LOGO_MARCA = {
         ${pct('inad', t('prInadAjuda'))}
         ${pct('imposto', t('prImpostoAjuda'))}
       </div>
+      <button class="botao linha so-cel" id="sim-mais" data-acao="simMais" aria-expanded="${UI.simMais}" aria-controls="sim-avancado">${t(UI.simMais ? 'simMenos' : 'simMais')}</button>
+      <div class="sim-avancado cel-recolhe${UI.simMais ? ' aberto' : ''}" id="sim-avancado">
       <h3 class="rotulo">${esc(t('prGastosCarro', { m: base.meses.map(nomeMes).join(', ') }))}</h3>
       <div class="sim-campos">
         ${L.ITENS_CARRO.map((k) => campo(k, 'pr_' + k, t('prMediaAjuda', { v: moeda(base[k]) }) + (k === 'licenc' ? ' ' + t('prLicencAjuda') : ''))).join('')}
@@ -4969,13 +5132,14 @@ window.LOGO_MARCA = {
         <div class="kpi"><small>${esc(t('simEconomia', { n: r.n }))}</small><b>${esc(moeda(r.economiaAnual))}</b><i>${esc(t('simIpvaCarro', { l: moeda(r.ipvaLocadora), p: moeda(r.ipvaParticular) }))}</i></div>
         <div class="kpi"><small>${t('simEquilibrio')}</small><b>${r.equilibrio === null ? '–' : esc(t('simDiariasMes', { n: r.equilibrio }))}</b>${ocup === null ? '' : `<i>${esc(t('simOcupacao', { p: ocup }))}</i>`}</div>
       </div>
-      <div class="tabela-rolo" id="rolo-sim" tabindex="0"><table class="tabela rank">
+      <div class="tabela-rolo" id="rolo-sim" tabindex="0"><table class="tabela rank cel-cartoes cc-sim">
         <thead><tr><th>${t('simColCarros')}</th><th class="num">${t('simFixoPorCarro')}</th><th class="num">${t('simCustoPorCarro')}</th><th class="num">${t('simEquilibrio')}</th><th class="num">${t('simColEconomia')}</th></tr></thead>
-        <tbody>${ns.map((n) => { const x = conta(n); return `<tr class="${n === s.n ? 'topo-rank' : ''}"><td>${esc(t('simNCarros', { n }))}${n === base.n ? `<small>${t('simHoje')}</small>` : ''}</td>
-          <td class="num">${esc(moeda(x.fixoPorCarro))}</td><td class="num">${esc(moeda(x.custoPorCarro))}</td>
-          <td class="num">${x.equilibrio === null ? '–' : esc(t('simDiariasMes', { n: x.equilibrio }))}</td><td class="num">${esc(moeda(x.economiaAnual))}</td></tr>`; }).join('')}</tbody>
+        <tbody>${ns.map((n) => { const x = conta(n); return `<tr class="${n === s.n ? 'topo-rank' : ''}"><td class="cc-titulo">${esc(t('simNCarros', { n }))}${n === base.n ? `<small>${t('simHoje')}</small>` : ''}</td>
+          <td class="num" data-rot="${t('simFixoPorCarro')}">${esc(moeda(x.fixoPorCarro))}</td><td class="num" data-rot="${t('simCustoPorCarro')}">${esc(moeda(x.custoPorCarro))}</td>
+          <td class="num" data-rot="${t('simEquilibrio')}">${x.equilibrio === null ? '–' : esc(t('simDiariasMes', { n: x.equilibrio }))}</td><td class="num" data-rot="${t('simColEconomia')}">${esc(moeda(x.economiaAnual))}</td></tr>`; }).join('')}</tbody>
       </table></div>
-      <p class="nota">${esc(t('simConta', { a: pctTxt(cfg.aliqLocadora), b: pctTxt(cfg.aliqParticular) }))}</p>`;
+      <p class="nota">${esc(t('simConta', { a: pctTxt(cfg.aliqLocadora), b: pctTxt(cfg.aliqParticular) }))}</p>
+      </div>`;
   }
 
   // dados da empresa que saem no cabeçalho de tudo que é impresso; salva campo a campo ao sair dele
@@ -5101,24 +5265,53 @@ window.LOGO_MARCA = {
     }).join('');
   }
 
+  // v6.13 (07/12/2026, auditoria itens 9 e 10): o cartão abre resumido (nome, carro, situação e até 2 botões);
+  // "Ver tudo" mostra o resto. O conteúdo completo continua no HTML (escondido), igual ao de antes.
   function cartaoCliente(c) {
     const hoje = hojeData(), cnh = L.situacaoCnh(c, hoje), pag = L.lembretePagamento(c, E.recebimentos, hoje), cau = L.situacaoCaucao(c, hoje);
     const pagos = E.recebimentos.filter((p) => p.cliente === c.id).sort((a, b) => b.venc.localeCompare(a.venc)).slice(0, 4);
-    const a = c.antecedentes;
-    return `<article class="manut-cartao cliente">
+    const a = c.antecedentes, terminou = L.aluguelTerminou(c, hoje), aberto = !!UI.clienteAberto[c.id];
+    const seloCnh = `<span class="selo ${SELO_CNH[cnh.estado]}">${esc(t('cnh_' + cnh.estado, { n: cnh.dias }))}</span>`;
+    const seloAnt = `<span class="selo ${a.ok ? 'ok' : 'atencao'}">${esc(a.ok ? t('ant_sim', { d: dataBR(a.data) }) : t('ant_nao'))}</span>`;
+    const seloCau = cau ? `<span class="selo ${SELO_CAUCAO[cau.estado]}">${esc(t('cau_' + cau.estado, { v: moeda(cau.valor), d: cau.data ? dataBR(cau.data) : '' }))}</span>` : '';
+    // no resumo só entra o que pede atenção (e o pagamento da semana); o que está em ordem fica em "Ver tudo"
+    const cnhNoResumo = cnh.estado !== 'ok', antNoResumo = !a.ok, cauNoResumo = !!cau && cau.estado === 'acertar';
+    const devePagar = pag && pag.estado !== 'emDias';
+    // até 2 botões, escolhidos pela situação; cada um aparece uma vez só (sai de "Mais ações")
+    const principais = [];
+    if (cauNoResumo) principais.push('acertarCaucao');
+    if (terminou) principais.push('novoAluguel');
+    else if (c.unidade) { if (devePagar) principais.push('marcarPago'); if (principais.length < 2) principais.push('renovarCliente'); }
+    else principais.push('editarCliente');
+    const BOTAO = {
+      acertarCaucao: () => `<button class="botao verde" data-acao="acertarCaucao" data-x="${c.id}">${t('acertarCaucao')}</button>`,
+      novoAluguel: () => `<button class="botao verde" data-acao="novoAluguel" data-x="${c.id}">${t('btnNovoAluguel')}</button>`,
+      marcarPago: () => `<button class="botao verde" data-acao="marcarPago" data-x="${c.id}" data-y="${pag.venc}">${t('marcarPago')}</button>`,
+      renovarCliente: () => `<button class="botao linha" data-acao="renovarCliente" data-x="${c.id}">${t('btnRenovar')}</button>`,
+      editarCliente: () => `<button class="botao linha" data-acao="editarCliente" data-x="${c.id}">${t('editarCarro')}</button>`,
+    };
+    const tem = (k) => principais.includes(k);
+    const grupos = L.gruposCliente(c, E.recebimentos, hoje);
+    const some = !clienteNaLista(c, grupos);
+    return `<article class="manut-cartao cliente${aberto ? ' aberto' : ''}" id="cl-${c.id}" data-busca="${esc(L.textoBuscaCliente(c, c.unidade ? carroTxt(c.unidade) : ''))}" data-grupo="${grupos.join(' ')}"${some ? ' hidden' : ''}>
       <div class="cl-cab"><strong>${esc(c.nome)}</strong>
-        <small>${t('cpf')} ${esc(c.cpf)} · ${esc(c.fone)}${c.email ? ` · ${esc(c.email)}` : ''}</small>
-        <small>${esc(c.endereco)}</small></div>
-      <div class="manut-resumo">
-        <span class="selo ${SELO_CNH[cnh.estado]}">${esc(t('cnh_' + cnh.estado, { n: cnh.dias }))}</span>
-        <span class="selo ${a.ok ? 'ok' : 'atencao'}">${esc(a.ok ? t('ant_sim', { d: dataBR(a.data) }) : t('ant_nao'))}</span>
+        ${c.unidade ? `<small class="cl-carro"><strong>${esc(carroTxt(c.unidade))}</strong></small><small class="cl-carro">${esc(t('clValorCurto', { v: moeda(c.valorSemanal) }))}</small>` : `<small class="cl-carro">${t('clSemCarro')}</small>`}</div>
+      <div class="manut-resumo cl-selos">
         ${pag ? `<span class="selo ${SELO_LEM[pag.estado]}">${esc(lemPagTxt(pag))}</span>` : ''}
-        ${cau ? `<span class="selo ${SELO_CAUCAO[cau.estado]}">${esc(t('cau_' + cau.estado, { v: moeda(cau.valor), d: cau.data ? dataBR(cau.data) : '' }))}</span>` : ''}
+        ${pag && pag.abertos > 1 ? `<span class="selo pare">${esc(t('lemSemanasAbertas', { n: pag.abertos }))}</span>` : ''}
+        ${cauNoResumo ? seloCau : ''}${cnhNoResumo ? seloCnh : ''}${antNoResumo ? seloAnt : ''}
+        ${encerradoAtivo(c) ? `<span class="selo ok">${esc(t('clEncerradoSelo', { d: dataBR(c.devolucao) }))}</span>` : ''}
+        ${terminou && !encerradoAtivo(c) ? `<span class="selo">${esc(t('clTerminouSelo', { d: dataBR(c.devolucao) }))}</span>` : ''}
       </div>
+      <span class="acoes-linha cl-principais">${principais.map((k) => BOTAO[k]()).join('')}
+        <button class="fino cl-ver" data-acao="verCliente" data-x="${c.id}" aria-expanded="${aberto}" aria-controls="cl-tudo-${c.id}">${t(aberto ? 'clFechar' : 'clVerTudo')}</button></span>
+      <div class="cl-tudo" id="cl-tudo-${c.id}"${aberto ? '' : ' hidden'}>
+      <small>${t('cpf')} ${esc(c.cpf)} · ${esc(c.fone)}${c.email ? ` · ${esc(c.email)}` : ''}</small>
+      <small>${esc(c.endereco)}</small>
+      <div class="manut-resumo">${cnhNoResumo ? '' : seloCnh}${antNoResumo ? '' : seloAnt}${cauNoResumo ? '' : seloCau}</div>
       <small>${esc(t('cnhTxt', { c: c.cnhCategoria, d: dataBR(c.cnhValidade) }))} · nº ${esc(c.cnhNumero)}</small>
       ${a.obs ? `<small>${esc(a.obs)}</small>` : ''}
       ${cau && c.caucaoParc ? `<small>${esc(t('imp_caucaoParcelada'))}: ${esc(parcelasTxt(c))}</small>` : ''}
-      ${encerradoAtivo(c) ? `<span class="selo ok">${esc(t('clEncerradoSelo', { d: dataBR(c.devolucao) }))}</span>` : ''}
       ${c.unidade ? `<small><strong>${esc(t('clCarro', { c: carroTxt(c.unidade) }))}</strong>${c.carroDesde && c.carroDesde > c.entrega ? ` ${esc(t('clCarroDesde', { d: dataBR(c.carroDesde) }))}` : ''}</small>
         <small>${esc(t('clPeriodo', { e: dataBR(c.entrega), d: c.devolucao ? dataBR(c.devolucao) : t('clSemDevolucao') }))}</small>
         ${(c.alugueis || []).length ? `<small>${esc(t('clAlugueisAntes', { n: c.alugueis.length }))}</small>` : ''}
@@ -5146,27 +5339,59 @@ window.LOGO_MARCA = {
       ${pagos.length ? `<h3 class="rotulo">${t('clPagamentos')}</h3><ul class="manut-regs">${pagos.map((p) => `<li><span>${esc(t('clPagoEm', { v: dataBR(p.venc), r: moeda(p.valor), p: dataBR(p.data) }))}</span>
         <button class="fino" data-acao="imprimirRecibo" data-x="${p.id}">${t('imp_btnRecibo')}</button>
         <button class="fino" data-acao="apagarPagamento" data-x="${p.id}">${t(UI.certezaPagamento === p.id ? 'apagarManutCerteza' : 'apagarManut')}</button></li>`).join('')}</ul>` : ''}
-      <span class="acoes-linha">${cau && cau.estado === 'acertar' ? `<button class="botao verde" data-acao="acertarCaucao" data-x="${c.id}">${t('acertarCaucao')}</button>` : ''}
-        ${c.unidade ? `<button class="fino" data-acao="renovarCliente" data-x="${c.id}">${t('btnRenovar')}</button>
+      <h3 class="rotulo">${t('clMaisAcoes')}</h3>
+      <span class="acoes-linha">${cau && cau.estado === 'acertar' && !tem('acertarCaucao') ? `<button class="botao verde" data-acao="acertarCaucao" data-x="${c.id}">${t('acertarCaucao')}</button>` : ''}
+        ${devePagar && !tem('marcarPago') ? `<button class="fino" data-acao="marcarPago" data-x="${c.id}" data-y="${pag.venc}">${t('marcarPago')}</button>` : ''}
+        ${c.unidade ? `${tem('renovarCliente') ? '' : `<button class="fino" data-acao="renovarCliente" data-x="${c.id}">${t('btnRenovar')}</button>`}
         ${encerradoAtivo(c) ? (c.caucaoAcerto ? '' : `<button class="fino" data-acao="desfazerEncerrar" data-x="${c.id}">${t(UI.certezaContrato === `${c.id}|encerrar` ? 'desfazerRenovacaoCerteza' : 'btnDesfazerEncerrar')}</button>`)
-          : L.aluguelTerminou(c, hoje) ? '' : `<button class="fino" data-acao="abrirEncerrar" data-x="${c.id}">${t('btnEncerrar')}</button>
+          : terminou ? '' : `<button class="fino" data-acao="abrirEncerrar" data-x="${c.id}">${t('btnEncerrar')}</button>
         <button class="fino" data-acao="abrirTroca" data-x="${c.id}">${t('btnTrocarCarro')}</button>`}
-        ${L.aluguelTerminou(c, hoje) ? `<button class="botao verde" data-acao="novoAluguel" data-x="${c.id}">${t('btnNovoAluguel')}</button>` : ''}
         <button class="fino" data-acao="abrirContrato" data-x="${c.id}">${t('btnContrato')}</button>
         <button class="fino" data-acao="abrirVistoriaPapel" data-x="${c.id}">${t('btnVistoria')}</button>` : ''}
-        <button class="fino" data-acao="editarCliente" data-x="${c.id}">${t('editarCarro')}</button>
+        ${tem('editarCliente') ? '' : `<button class="fino" data-acao="editarCliente" data-x="${c.id}">${t('editarCarro')}</button>`}
         ${c.unidade || (c.alugueis || []).length || (c.contratos || []).length ? `<button class="fino" data-acao="abrirHistorico" data-x="${c.id}">${t('btnHistorico')}</button>` : ''}
         <button class="fino" data-acao="abrirAnexos" data-x="${c.id}">${esc(t('anexosN', { n: anexosDe(c.id).length }))}</button>
         <button class="fino" data-acao="imprimirCliente" data-x="${c.id}">${t('imp_btnFicha')}</button>
         ${cau ? `<button class="fino" data-acao="imprimirCaucao" data-x="${c.id}">${t(cau.estado === 'acertada' ? 'imp_btnAcerto' : 'imp_btnCaucao')}</button>` : ''}</span>
+      </div>
     </article>`;
   }
 
+  // o cartão aparece com a busca e o filtro de agora? (mesma regra no desenho e enquanto digita)
+  function clienteNaLista(c, grupos) {
+    const f = UI.filtroCliente;
+    return (f === 'todos' || grupos.includes(f)) && L.buscaCasa(L.textoBuscaCliente(c, c.unidade ? carroTxt(c.unidade) : ''), UI.buscaCliente);
+  }
+  // enquanto digita: esconde/mostra os cartões sem redesenhar a tela (redesenhar tirava o cursor do campo)
+  function filtrarClientes() {
+    let n = 0;
+    for (const el of document.querySelectorAll('article.cliente')) {
+      const ok = (UI.filtroCliente === 'todos' || el.dataset.grupo.split(' ').includes(UI.filtroCliente)) && L.buscaCasa(el.dataset.busca, UI.buscaCliente);
+      el.hidden = !ok; if (ok) n++;
+    }
+    const vazio = document.getElementById('cl-nenhum'), limpar = document.getElementById('cl-limpar');
+    if (vazio) vazio.hidden = n > 0;
+    if (limpar) limpar.hidden = !UI.buscaCliente;
+  }
+
   function clientesLista() {
-    const lista = [...E.clientes].sort((a, b) => a.nome.localeCompare(b.nome, LOCALE));
+    const hoje = hojeData();
+    const dados = E.clientes.map((c) => ({ c, g: L.gruposCliente(c, E.recebimentos, hoje) }));
+    if (!['todos', 'comCarro', 'atrasados', 'semCarro'].includes(UI.filtroCliente)) UI.filtroCliente = 'todos';
+    // quem está com carro vem primeiro; dentro de cada grupo, por nome
+    const lista = dados.sort((a, b) => (a.g[0] === b.g[0] ? 0 : a.g[0] === 'comCarro' ? -1 : 1) || a.c.nome.localeCompare(b.c.nome, LOCALE));
+    const n = (g) => dados.filter((x) => x.g.includes(g)).length;
+    const chips = [['todos', dados.length], ['comCarro', n('comCarro')], ['atrasados', n('atrasados')], ['semCarro', n('semCarro')]];
+    const visiveis = lista.filter((x) => clienteNaLista(x.c, x.g)).length;
     return `<p class="nota">${t('clientesAjuda')}</p>
       <div class="frota-topo"><button class="botao verde" data-acao="novoCliente">+ ${t('cadastrarCliente')}</button></div>
-      ${lista.length ? `<div class="manut-lista">${lista.map(cartaoCliente).join('')}</div>` : `<p class="vazio">${t('semClientes')}</p>`}`;
+      ${lista.length ? `<div class="cl-busca"><label class="oculto" for="busca-cliente">${t('clBusca')}</label>
+        <input id="busca-cliente" type="search" inputmode="search" enterkeyhint="search" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="60" placeholder="${t('clBusca')}" value="${esc(UI.buscaCliente)}" data-campo="buscaCliente">
+        <button class="fino" id="cl-limpar" data-acao="limparBuscaCliente"${UI.buscaCliente ? '' : ' hidden'}>${t('clLimpar')}</button></div>
+      <div class="filtros cl-filtros" id="rolo-filtro-cl" role="group" aria-label="${t('clFiltrar')}">${chips.map(([id, q]) =>
+        `<button class="chip" data-acao="filtroCliente" data-x="${id}" aria-pressed="${UI.filtroCliente === id}">${t('clFiltro_' + id)} <b>${q}</b></button>`).join('')}</div>
+      <div class="manut-lista">${lista.map((x) => cartaoCliente(x.c)).join('')}</div>
+      <p class="vazio" id="cl-nenhum"${visiveis ? ' hidden' : ''}>${t('clNenhumAchado')}</p>` : `<p class="vazio">${t('semClientes')}</p>`}`;
   }
 
   /* ---------- impressão (ficha do cliente, recibos, ficha do carro, custos do mês) ----------
@@ -5518,6 +5743,21 @@ window.LOGO_MARCA = {
     imprimir(t('imp_relatorioMes', { m: nomeMes(UI.mes) }), corpo);
   }
 
+  // desenhos da barra de baixo do celular (traço simples, pegam a cor do texto)
+  const icoAba = (d) => `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const ICO_ABA = {
+    hoje: icoAba('<rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4M8.5 15l2.3 2.2 4.7-4.6"/>'),
+    clientes: icoAba('<circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c.6-3.6 3.4-5.5 7-5.5s6.4 1.9 7 5.5"/>'),
+    frota: icoAba('<path d="M5 11l1.6-4.2A2 2 0 0 1 8.5 5.5h7a2 2 0 0 1 1.9 1.3L19 11"/><rect x="3.5" y="11" width="17" height="6" rx="2"/><path d="M6.5 17v2M17.5 17v2M7.3 14h.01M16.7 14h.01"/>'),
+    manut: icoAba('<path d="M14.6 6.4a4 4 0 0 0-5.3 5.3L4 17l3 3 5.3-5.3a4 4 0 0 0 5.3-5.3l-2.6 2.6-2-2z"/>'),
+    mais: icoAba('<circle cx="5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="19" cy="12" r="1.3" fill="currentColor"/>'),
+    ficha: icoAba('<path d="M7 3.5h7l4 4V20a.5.5 0 0 1-.5.5h-10.5a.5.5 0 0 1-.5-.5V4a.5.5 0 0 1 .5-.5z"/><path d="M9.5 12h5M9.5 15.5h5"/>'),
+    margem: icoAba('<path d="M4 19.5h16M7 16v-4M12 16V7M17 16v-6"/>'),
+    simulador: icoAba('<path d="M5 7h9M18 7h1M5 17h1M10 17h9"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>'),
+    precos: icoAba('<path d="M4 12.5V5a1 1 0 0 1 1-1h7.5l7.5 7.5-8.5 8.5z"/><circle cx="8.5" cy="8.5" r="1.2"/>'),
+    config: icoAba('<circle cx="12" cy="12" r="3"/><path d="M12 3.5V6M12 18v2.5M3.5 12H6M18 12h2.5M6 6l1.8 1.8M16.2 16.2L18 18M18 6l-1.8 1.8M7.8 16.2L6 18"/>'),
+  };
+
   function painel() {
     const abas =[['hoje', 'abaHoje'], ['quadro', 'abaQuadro'], ['reservas', 'abaReservasPainel'], ['frota', 'abaFrota'], ['clientes', 'abaClientes'], ['ficha', 'abaFicha'], ['manut', 'abaManut'],
       ['margem', 'abaMargem'], ['simulador', 'abaSimulador'], ['precos', 'abaPrecos'], ['config', 'abaConfig']]
@@ -5529,12 +5769,32 @@ window.LOGO_MARCA = {
     const pendentes = lembretes().pendentes;
     const rotuloAba = (id, k) => (id === 'manut' && alertas ? t('abaManutAlerta', { n: alertas })
       : id === 'hoje' && pendentes ? t('abaHojeN', { n: pendentes }) : t(k));
+    // v6.13 (07/12/2026, auditoria item 7): no celular as abas viram uma barra fixa embaixo (4 telas + "Mais").
+    // As abas de cima continuam no HTML (no computador são elas que aparecem; no celular o CSS esconde).
+    const NA_BARRA = ['hoje', 'clientes', 'frota', 'manut'];
+    const resto = abas.filter(([id]) => !NA_BARRA.includes(id)), noResto = resto.some(([id]) => id === UI.abaPainel);
+    const conta = { hoje: pendentes, manut: alertas };
+    const nomeAba = t(abas.find(([id]) => id === UI.abaPainel)[1]);
+    const barra = `<div class="bb-caixa">
+      ${UI.maisAberto ? `<div class="bb-fundo" data-acao="fecharMais"></div>
+      <div class="bb-folha" id="bb-folha" role="group" tabindex="-1" aria-label="${t('bbOutras')}">
+        <h2 class="rotulo">${t('bbOutras')}</h2>
+        ${resto.map(([id, k]) => `<button data-acao="abaPainel" data-x="${id}" aria-pressed="${UI.abaPainel === id}">${ICO_ABA[id] || ICO_ABA.ficha}<span>${t(k)}</span></button>`).join('')}
+      </div>` : ''}
+      <nav class="barra-baixo" aria-label="${t('bbNav')}">
+        ${NA_BARRA.map((id) => { const k = abas.find((a) => a[0] === id)[1], n = conta[id];
+          return `<button data-acao="abaPainel" data-x="${id}" aria-pressed="${!UI.maisAberto && UI.abaPainel === id}"${n ? ` aria-label="${esc(rotuloAba(id, k))}"` : ''}>${ICO_ABA[id]}<span>${t(k)}</span>${n ? `<b>${n}</b>` : ''}</button>`; }).join('')}
+        <button id="bb-mais" data-acao="alternarMais" aria-expanded="${UI.maisAberto}" aria-pressed="${UI.maisAberto || noResto}">${ICO_ABA.mais}<span>${t('bbMais')}</span></button>
+      </nav>
+    </div>`;
     return `<section class="sup-painel" aria-label="${t('vistaLocadora')}">
       <div class="rolo" id="rolo-painel"><div class="painel-miolo gut">
+        <h1 class="titulo-cel">${nomeAba}</h1>
         <nav class="abas-painel" role="group">${abas.map(([id, k]) => `<button data-acao="abaPainel" data-x="${id}" aria-pressed="${UI.abaPainel === id}">${rotuloAba(id, k)}</button>`).join('')}</nav>
         ${UI.abaPainel === 'hoje' ? kpis() : '' /* 07/12/2026: indicadores só na aba Hoje (comiam um terço da tela do celular em todas) e abaixo das abas, pra barra não pular de lugar */}
         ${corpo}
       </div></div>
+      ${barra}
     </section>`;
   }
 
@@ -6239,7 +6499,7 @@ window.LOGO_MARCA = {
       return;
     }
     const rolos = {};
-    for (const id of ['rolo-cliente', 'rolo-painel', 'rolo-quadro', 'rolo-tipos', 'rolo-chips', 'rolo-filtro', 'rolo-reservas', 'rolo-frota', 'rolo-lojas', 'rolo-margem', 'rolo-sim']) {
+    for (const id of ['rolo-cliente', 'rolo-painel', 'rolo-quadro', 'rolo-tipos', 'rolo-chips', 'rolo-filtro', 'rolo-filtro-cl', 'rolo-reservas', 'rolo-frota', 'rolo-lojas', 'rolo-margem', 'rolo-sim']) {
       const el = document.getElementById(id);
       if (el) rolos[id] = [el.scrollTop, el.scrollLeft];
     }
@@ -7165,7 +7425,25 @@ window.LOGO_MARCA = {
       if (id && reserva(id)) { UI.viagemId = id; UI.abaCliente = 'reservas'; irPara('reservaDet'); return; }
       irPara('busca');
     },
-    abaPainel(x) { UI.abaPainel = x; desenhar(); },
+    abaPainel(x) {
+      const mudou = UI.abaPainel !== x;
+      UI.abaPainel = x; UI.maisAberto = false; desenhar();
+      // tela nova começa do alto (com a barra embaixo dá pra trocar de tela no meio da rolagem)
+      if (mudou) { const r = document.getElementById('rolo-painel'); if (r) r.scrollTop = 0; }
+    },
+    alternarMais() {
+      UI.maisAberto = !UI.maisAberto; desenhar();
+      const alvo = document.getElementById(UI.maisAberto ? 'bb-folha' : 'bb-mais');
+      if (alvo) alvo.focus({ preventScroll: true });
+    },
+    fecharMais() { UI.maisAberto = false; desenhar(); },
+    verCliente(x) { UI.clienteAberto[x] = !UI.clienteAberto[x]; desenhar(); },
+    verManut(x) { UI.manutAberto[x] = !UI.manutAberto[x]; desenhar(); },
+    simMais() { UI.simMais = !UI.simMais; desenhar(); },
+    // linha de tabela que no celular é um cartão fechado: toque abre/fecha o detalhe (no computador a tabela mostra tudo, então não faz nada)
+    verLinha(x) { if (!matchMedia('(max-width: 700px)').matches) return; UI.linhaAberta[x] = !UI.linhaAberta[x]; desenhar(); },
+    filtroCliente(x) { UI.filtroCliente = x; desenhar(); },
+    limparBuscaCliente() { UI.buscaCliente = ''; desenhar(); const el = document.getElementById('busca-cliente'); if (el) el.focus({ preventScroll: true }); },
     imprimirCliente(x) { const c = clienteId(x); if (c) imprimirCliente(c); },
     imprimirCaucao(x) { const c = clienteId(x); if (c) imprimirCaucao(c); },
     renovarCliente(x) {
@@ -7545,6 +7823,7 @@ window.LOGO_MARCA = {
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && UI.modal) { fecharModal(); return; }
+    if (e.key === 'Escape' && UI.maisAberto) { ACOES.alternarMais(); return; }
     if (e.key === 'Tab' && UI.modal) {
       const jan = document.querySelector('.janela');
       const itens = [...jan.querySelectorAll('button:not(:disabled), input, select, [tabindex="0"]')];
@@ -7601,6 +7880,7 @@ window.LOGO_MARCA = {
     }
     if (c.startsWith('novoFixo.')) UI.novoFixo[c.slice(9)] = e.target.value;
     if (c === 'kmLembrete') UI.kmLembrete[e.target.dataset.x] = e.target.value;
+    if (c === 'buscaCliente') { UI.buscaCliente = e.target.value; filtrarClientes(); }
     if (c.startsWith('ent.')) NUVEM.form[c.slice(4)] = e.target.value;
     if (c.startsWith('ct.') && UI.modal && UI.modal.tipo === 'conta') UI.modal.f[c.slice(3)] = e.target.value;
   });
