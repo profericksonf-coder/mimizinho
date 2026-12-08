@@ -779,6 +779,21 @@ tr.sim-total td { font-weight: 700; border-top: 2px solid var(--linha); }
 .kpis-larga { grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); }
 @media (min-width: 700px) { .kpis-larga { grid-template-columns: repeat(4, 1fr); } }
 
+/* v6.12 (07/12/2026, auditoria): no celular todo controle tem pelo menos 44 px de altura (o tamanho de um dedo).
+   Antes: "Recibo", "Apagar", "Editar", as abas e as setas tinham de 27 a 38 px. No computador nada muda. */
+@media (max-width: 700px) {
+  .botao, .fino, .chip, .abas-painel button, .lem .botao, .fechar { min-height: 44px; }
+  .fino, .chip { display: inline-flex; align-items: center; justify-content: center; padding-inline: 12px; }
+  .mes-nav .fino, .ficha-nav .fino, .fechar { min-width: 44px; }
+  .ficha-nav select, .campo input, .campo select, .campo textarea, .pl-entrada input, .lem-km input, .troca input, .fixo-nome { min-height: 44px; }
+  select { min-height: 44px; }
+  /* link da placa dentro de tabela: a área de toque cresce pra 44 px sem aumentar a linha (senão o ranking ganhava 400 px) */
+  .tabela .link { position: relative; }
+  .tabela .link::after { content: ""; position: absolute; inset: -12px -8px; }
+  .tabela .acoes-linha { flex-wrap: nowrap; } /* a tabela já rola pro lado: botão ao lado do outro, pra linha não dobrar de altura */
+  .kpi b i { display: block; }
+}
+
 </style>
 <div id="app" class="app"></div>
 <div id="modal"></div>
@@ -1102,9 +1117,11 @@ tr.sim-total td { font-weight: 700; border-top: 2px solid var(--linha); }
     return { estado: d < 0 ? 'vencida' : d <= 30 ? 'vence' : 'ok', dias: d };
   }
 
-  // contrato vale de `entrega` até `devolucao` (sem devolução = segue em aberto)
+  // contrato vale de `entrega` até `devolucao` (sem devolução = segue em aberto).
+  // Trocou de carro no meio (07/12/2026): o carro ATUAL só conta a partir de `carroDesde`.
+  const inicioCarro = (c) => (c.carroDesde && c.carroDesde > c.entrega ? c.carroDesde : c.entrega);
   function clienteNoPeriodo(c, ini, fim) {
-    return !!(c.unidade && c.entrega) && c.entrega <= fim && (c.devolucao || FIM_SEM_DATA) >= ini;
+    return !!(c.unidade && c.entrega) && inicioCarro(c) <= fim && (c.devolucao || FIM_SEM_DATA) >= ini;
   }
   function clienteDoCarro(estado, unidadeId, hoje) {
     return (estado.clientes || []).find((c) => c.unidade === unidadeId && clienteNoPeriodo(c, hoje, hoje)) || null;
@@ -1113,8 +1130,9 @@ tr.sim-total td { font-weight: 700; border-top: 2px solid var(--linha); }
   // o carro escolhido pro cliente não pode estar com outro cliente nem com reserva ativa no mesmo período
   function conflitoCarroCliente(estado, c, ignorarId) {
     if (!c.unidade) return null;
-    const ini = c.entrega, fim = c.devolucao || FIM_SEM_DATA;
-    if ((estado.clientes || []).some((o) => o.id !== ignorarId && o.unidade === c.unidade && clienteNoPeriodo(o, ini, fim))) return 'erroCarroOutroCliente';
+    const ini = inicioCarro(c), fim = c.devolucao || FIM_SEM_DATA;
+    const ignorar = Array.isArray(ignorarId) ? ignorarId : [ignorarId];
+    if ((estado.clientes || []).some((o) => !ignorar.includes(o.id) && o.unidade === c.unidade && clienteNoPeriodo(o, ini, fim))) return 'erroCarroOutroCliente';
     if (estado.reservas.some((r) => r.unidade === c.unidade && reservaOcupa(r) && r.ini.slice(0, 10) <= fim && r.fim.slice(0, 10) >= ini)) return 'erroCarroReservado';
     return null;
   }
@@ -1150,8 +1168,48 @@ tr.sim-total td { font-weight: 700; border-top: 2px solid var(--linha); }
   }
   // começo do período atual do contrato (o da última renovação, ou a entrega)
   function inicioPeriodo(c) {
-    const r = (c.renovacoes || []).slice(-1)[0];
-    return r ? r.desde : c.entrega;
+    const r = (c.renovacoes || []).slice(-1)[0], ini = r ? r.desde : c.entrega;
+    return c.carroDesde && c.carroDesde > ini ? c.carroDesde : ini;
+  }
+
+  /* ---------- encerrar e trocar de carro (07/12/2026, pedido do Mineiro) ----------
+     Encerrar: o cliente devolveu o carro (antes do prazo ou no dia). A data vira a devolução; a caução vai pra "acertar".
+     Não pode ser antes do começo com o carro atual nem depois da devolução combinada (aí é renovação).
+     f = { data } -> { erros, data } */
+  function validarEncerrar(f, c) {
+    const erros = {}, data = String(f.data || '');
+    if (!c || !c.unidade || !dataValida(c.entrega)) return { erros: { data: 'erroRenovarSemCarro' }, data: '' };
+    if (!dataValida(data)) erros.data = 'erroDataManut';
+    else if (data < inicioCarro(c)) erros.data = 'erroEncerrarAntes';
+    else if (c.devolucao && data > c.devolucao) erros.data = 'erroEncerrarDepois';
+    return { erros, data };
+  }
+
+  /* Trocar de carro: o MESMO contrato (cobrança, valor, caução) segue com outro carro a partir de `data`.
+     Se o carro novo está com outro cliente nesse dia, só passa marcando "trocar os dois" (cada um fica com o carro do outro).
+     f = { data, para, osDois } -> { erros, data, para, outro (cliente que troca junto, ou null) } */
+  function validarTroca(f, c, estado) {
+    const erros = {}, data = String(f.data || ''), para = String(f.para || '');
+    if (!c || !c.unidade || !dataValida(c.entrega)) return { erros: { data: 'erroRenovarSemCarro' }, data: '', para: '', outro: null };
+    const dentro = (x) => data >= inicioCarro(x) && (!x.devolucao || data <= x.devolucao);
+    if (!dataValida(data)) erros.data = 'erroDataManut';
+    else if (!dentro(c)) erros.data = data < inicioCarro(c) ? 'erroEncerrarAntes' : 'erroEncerrarDepois';
+    let outro = null;
+    if (!estado.unidades.some((u) => u.id === para)) erros.para = 'erroTrocaCarro';
+    else if (para === c.unidade) erros.para = 'erroTrocaMesmo';
+    else if (!erros.data) {
+      outro = (estado.clientes || []).find((o) => o.id !== c.id && o.unidade === para && clienteNoPeriodo(o, data, data)) || null;
+      if (outro && f.osDois !== true) erros.para = 'erroTrocaOcupado';
+      else if (outro && !dentro(outro)) erros.para = 'erroTrocaOutroData';
+    }
+    if (!Object.keys(erros).length) {
+      // depois da troca, nenhum dos dois carros pode bater com outro cliente ou com reserva
+      const ignorar = outro ? [c.id, outro.id] : [c.id];
+      const conf = conflitoCarroCliente(estado, { ...c, unidade: para, carroDesde: data }, ignorar)
+        || (outro && conflitoCarroCliente(estado, { ...outro, unidade: c.unidade, carroDesde: data }, ignorar));
+      if (conf) erros.para = conf;
+    }
+    return { erros, data, para, outro: Object.keys(erros).length ? null : outro };
   }
 
   /* f = { desde, devolucao, valor (texto R$) }. O novo período pode começar até 7 dias depois da devolução antiga
@@ -1171,6 +1229,60 @@ tr.sim-total td { font-weight: 700; border-top: 2px solid var(--linha); }
     const valor = validarDinheiro(f.valor, 100, 1000000);
     if (valor === null) erros.valor = 'erroValorSemanal';
     return { erros, valor: valor || 0, renovacao: { em: hoje, desde, devolucao, antes: { devolucao: c.devolucao || '', valor: c.valorSemanal } } };
+  }
+
+  /* ---------- histórico do cliente e novo aluguel (07/12/2026, pedido do Erickson) ----------
+     Um cliente pode alugar várias vezes. O aluguel atual mora nos campos do próprio cliente; quando ele aluga de novo
+     depois de devolver, o anterior vai inteiro pra `alugueis` (carro, datas, valor, renovações, trocas, encerramento e,
+     se já foi acertada, a caução). Caução ainda guardada passa pro aluguel novo (decisão de 07/12). */
+  const CAMPOS_ALUGUEL = ['unidade', 'entrega', 'devolucao', 'diaVenc', 'valorSemanal', 'renovacoes', 'trocas', 'carroDesde', 'encerrado'];
+  const CAMPOS_CAUCAO = ['caucao', 'caucaoData', 'caucaoParc', 'caucaoAcerto'];
+  const MAX_ALUGUEIS = 50;
+  // cliente que já existe com esse CPF (só os dígitos contam); ignorarId = o próprio, ao editar
+  function clientePorCpf(clientes, cpf, ignorarId) {
+    const d = String(cpf || '').replace(/\D/g, '');
+    if (d.length !== 11) return null;
+    return (clientes || []).find((c) => c.id !== ignorarId && String(c.cpf || '').replace(/\D/g, '') === d) || null;
+  }
+  // o aluguel atual já acabou (devolução no passado ou hoje): dá pra começar outro sem perder nada
+  function aluguelTerminou(c, hoje) {
+    return !!(c && c.unidade && dataValida(c.entrega) && dataValida(c.devolucao) && c.devolucao <= hoje);
+  }
+  // cópia do aluguel atual pra guardar no histórico (a caução só vai junto se já foi acertada)
+  function arquivoDoAluguel(c) {
+    const a = {};
+    for (const k of CAMPOS_ALUGUEL) if (c[k] !== undefined && c[k] !== null) a[k] = JSON.parse(JSON.stringify(c[k]));
+    if (c.caucaoAcerto) for (const k of CAMPOS_CAUCAO) if (c[k] !== undefined && c[k] !== null) a[k] = JSON.parse(JSON.stringify(c[k]));
+    return a;
+  }
+
+  /* linha do tempo do cliente: todos os aluguéis (os guardados + o atual), em ordem de data.
+     eventos: { data, tipo, ... } com tipo inicio | renovou | trocou | caucao | caucaoAcerto | encerrou | terminou | contrato
+     porCarro: [{ unidade, semanas, total }] dos pagamentos marcados, na ordem do primeiro pagamento */
+  function historicoCliente(c, recebimentos, hoje) {
+    const eventos = [], push = (e) => eventos.push({ ...e, ordem: eventos.length });
+    const alugueis = [...(c.alugueis || []), ...(c.unidade && c.entrega ? [c] : [])];
+    alugueis.forEach((r, n) => {
+      const trocas = r.trocas || [], renov = r.renovacoes || [];
+      const inicial = trocas.length ? trocas[0].de : r.unidade;
+      push({ data: r.entrega, tipo: 'inicio', unidade: inicial, valor: renov.length ? renov[0].antes.valor : r.valorSemanal, n: n + 1 });
+      renov.forEach((x, i) => push({ data: x.desde, tipo: 'renovou', devolucao: x.devolucao, de: x.antes.valor, para: i + 1 < renov.length ? renov[i + 1].antes.valor : r.valorSemanal }));
+      trocas.forEach((x) => push({ data: x.data, tipo: 'trocou', de: x.de, para: x.para, com: x.com || '' }));
+      if (r.caucao > 0 && dataValida(r.caucaoData)) push({ data: r.caucaoData, tipo: 'caucao', valor: r.caucao });
+      if (r.caucaoAcerto) push({ data: r.caucaoAcerto.data, tipo: 'caucaoAcerto', devolvido: r.caucaoAcerto.devolvido, descontado: r.caucaoAcerto.descontado, motivo: r.caucaoAcerto.motivo || '' });
+      if (r.encerrado && r.devolucao === r.encerrado.data) push({ data: r.devolucao, tipo: 'encerrou', unidade: r.unidade, antes: r.encerrado.antes || '' });
+      else if (dataValida(r.devolucao) && r.devolucao <= hoje) push({ data: r.devolucao, tipo: 'terminou', unidade: r.unidade });
+    });
+    for (const f of c.contratos || []) push({ data: f.em.slice(0, 10), tipo: 'contrato', unidade: f.cli && f.cli.unidade ? f.cli.unidade : '' });
+    eventos.sort((a, b) => (a.data === b.data ? a.ordem - b.ordem : a.data < b.data ? -1 : 1));
+    const pagos = (recebimentos || []).filter((p) => p.cliente === c.id).sort((a, b) => a.venc.localeCompare(b.venc));
+    const porCarro = [];
+    for (const p of pagos) {
+      let g = porCarro.find((x) => x.unidade === p.unidade);
+      if (!g) { g = { unidade: p.unidade, semanas: 0, total: 0 }; porCarro.push(g); }
+      g.semanas++; g.total += p.valor;
+    }
+    return { eventos: eventos.map(({ ordem, ...e }) => e), porCarro, alugueis: alugueis.length };
   }
 
   /* ---------- valores padrão do contrato (Configurações, 25/11/2026) ----------
@@ -1214,7 +1326,7 @@ tr.sim-total td { font-weight: 700; border-top: 2px solid var(--linha); }
      estado: atrasado | hoje | emDias */
   function lembreteKm(c, u, hoje) {
     if (!u || !clienteNoPeriodo(c, hoje, hoje)) return null;
-    const base = u.kmData && u.kmData > c.entrega ? u.kmData : c.entrega;
+    const ini = inicioCarro(c), base = u.kmData && u.kmData > ini ? u.kmData : ini;
     const proxima = somarDias(base, REGRAS.kmMensalDias), dias = diasEntre(hoje, proxima);
     return { proxima, dias, base, estado: dias < 0 ? 'atrasado' : dias === 0 ? 'hoje' : 'emDias' };
   }
@@ -1256,7 +1368,7 @@ tr.sim-total td { font-weight: 700; border-top: 2px solid var(--linha); }
   // o que falta anexar do contrato MAIS NOVO do cliente; null = nada a cobrar
   function contratoPendente(c, anexos, hoje) {
     const f = (c.contratos || []).slice(-1)[0];
-    if (!f || !c.unidade || (c.devolucao && c.devolucao < hoje)) return null;
+    if (!f || f.fim || !c.unidade || (c.devolucao && c.devolucao < hoje)) return null;
     const id = idContrato(f), tem = (doc) => anexos.some((a) => a.dono === c.id && a.ref === id && a.doc === doc);
     const falta = DOCS_CONTRATO.filter((d) => !tem(d) && (d !== 'vistoria' || f.op.vistoria !== false));
     if (!falta.length) return null;
@@ -1514,9 +1626,14 @@ tr.sim-total td { font-weight: 700; border-top: 2px solid var(--linha); }
     return { semana: val.length ? Math.round(val.reduce((s, c) => s + c.valorSemanal, 0) / val.length) : 0, carros: new Set(val.map((c) => c.unidade)).size };
   }
 
-  // até 3 meses já fechados que têm algum lançamento (mês sem nada não entra, pra não puxar a média pra zero)
+  /* até 3 meses já fechados que têm algum lançamento (mês sem nada não entra, pra não puxar a média pra zero).
+     07/12/2026 (auditoria): só conta lançamento de carro que ESTÁ na frota. Lançamento de carro removido não entra em
+     nenhuma soma (custosPorItem só soma a frota), então o mês dele entrava na divisão sem entrar na soma e a média saía
+     menor do que é. Sem a lista de carros (chamada antiga), vale qualquer lançamento. */
   function mesesFechados(estado, mes) {
-    const datas = [...estado.custos, ...estado.manutencoes, ...(estado.recebimentos || [])].map((x) => x.data.slice(0, 7));
+    const frota = Array.isArray(estado.unidades) ? new Set(estado.unidades.map((u) => u.id)) : null;
+    const datas = [...estado.custos, ...estado.manutencoes, ...(estado.recebimentos || [])]
+      .filter((x) => !frota || frota.has(x.unidade)).map((x) => x.data.slice(0, 7));
     const saida = [];
     for (let k = 1; k <= 3; k++) { const m = somarMes(mes, -k); if (datas.includes(m)) saida.push(m); }
     return saida;
@@ -1712,7 +1829,8 @@ tr.sim-total td { font-weight: 700; border-top: 2px solid var(--linha); }
     checkinFeito, pontosDe, fidelidade, estadoCarro, indicadores,
     TIPOS_MANUTENCAO, normalizarPlaca, placaValida, validarValor, validarCarro, validarManutencao, validarIntervalo,
     situacaoTroca, gastoManutencao, valorPorExtenso, validarCampoEmpresa, CAMPOS_EMPRESA, FILTROS, OLEOS, OLEOS_DO_MOTOR, FREIOS, qualOleo, situacaoCaucao, validarAcertoCaucao, caucoesGuardadas, parcelasCaucao, somarMeses, PERIODOS_CAUCAO, MAX_PARCELAS_CAUCAO,
-    PRAZO_PADRAO_DIAS, valorNaSemana, inicioPeriodo, validarRenovacao, CAMPOS_CONTRATO, CONTRATO_PADRAO, validarCampoContrato, contratoCfg,
+    PRAZO_PADRAO_DIAS, valorNaSemana, inicioPeriodo, validarRenovacao, inicioCarro, validarEncerrar, validarTroca,
+    CAMPOS_ALUGUEL, CAMPOS_CAUCAO, MAX_ALUGUEIS, clientePorCpf, aluguelTerminou, arquivoDoAluguel, historicoCliente, CAMPOS_CONTRATO, CONTRATO_PADRAO, validarCampoContrato, contratoCfg,
     TIPOS_CUSTO, CUSTOS_ANUAIS, validarDinheiro, validarFipe, validarAliquota, ipva, validarCusto, validarFixo, somarMes,
     custoNoMes, custoCobreMes, totalFixos, fixoPorCarro, margemCarro, margemFrota, simular, projetar, custosPorItem, ITENS_CARRO, aluguelHoje, mesesFechados, DOCS_CONTRATO, contratoPendente, idContrato,
     digitoRenavam, renavamValido, diasEntre, diaDaSemana, dataValida, CATEGORIAS_CNH, validarCliente, situacaoCnh,
@@ -2157,6 +2275,7 @@ tr.sim-total td { font-weight: 700; border-top: 2px solid var(--linha); }
     kpiNaRua: 'Carros alugados',
     kpiDeFrota: 'de {n}',
     kpiParados: 'Vistoria / manutenção',
+    kpiLivres: 'Livres pra alugar', kpiParadosN: 'Parados', kpiEmVistoria: '{n} em vistoria', kpiEmManutencao: '{n} em manutenção',
     kpiReceita: 'Reservado neste mês',
     retiradasHoje: 'Retiradas de hoje',
     devolucoesHoje: 'Devoluções de hoje e atrasadas',
@@ -2345,6 +2464,7 @@ tr.sim-total td { font-weight: 700; border-top: 2px solid var(--linha); }
     mgFixoFrota: 'Custo fixo',
     mgMelhor: 'Mais lucro: {p} ({v})',
     mgPior: 'Menos lucro: {p} ({v})',
+    mgAjudaSemanal: 'Receita = aluguel semanal marcado como pago no mês (mais a caução descontada no acerto, quando houver). IPVA e seguro entram 1/12 por mês; sem IPVA lançado, entra o estimado pela FIPE. O custo fixo é dividido igual entre os carros da frota. Toque na placa para abrir a ficha.',
     mgAjuda: 'Receita = reservas que começam no mês (cancelada conta só a taxa de cancelamento) + aluguel semanal marcado como pago no mês. IPVA e seguro entram 1/12 por mês; sem IPVA lançado, entra o estimado pela FIPE. O custo fixo é dividido igual entre os carros ativos. Toque na placa para abrir a ficha.',
     mgColReceita: 'Receita',
     mgColCustos: 'Custos do carro',
@@ -2662,7 +2782,7 @@ tr.sim-total td { font-weight: 700; border-top: 2px solid var(--linha); }
     lembretes: 'Lembretes',
     lembretesN: 'Lembretes ({n})',
     abaHojeN: 'Hoje ({n})',
-    lembretesAviso: 'Neste protótipo os lembretes aparecem só aqui dentro do app. Nada é enviado por WhatsApp, SMS ou e-mail.',
+    lembretesAviso: 'Os lembretes aparecem só aqui dentro do app. Nada é enviado sozinho por WhatsApp, SMS ou e-mail.',
     semLembretes: 'Nenhum cliente com aluguel semanal ativo.',
     lemPagamento: 'Pagamento semanal',
     lemKm: 'Perguntar o km ao cliente',
@@ -2739,6 +2859,96 @@ tr.sim-total td { font-weight: 700; border-top: 2px solid var(--linha); }
     clContratoPeriodo: '{i} a {d}',
     clContratoAberto: 'desde {i}, sem data de devolução',
     btnReimprimir: 'Reimprimir',
+    // encerrar contrato, trocar de carro e apagar contrato da lista (07/12/2026, pedido do Mineiro)
+    btnEncerrar: 'Encerrar contrato',
+    btnTrocarCarro: 'Trocar carro',
+    btnDesfazerEncerrar: 'Desfazer encerramento',
+    apagarContratoCertezaPapel: 'Apagar mesmo? (os papéis anexados ficam em Anexos)',
+    contratoApagado: 'Contrato apagado da lista.',
+    clContratoEncerrado: ' · encerrado em {d}',
+    clContratoTrocou: ' · trocou de carro em {d}',
+    clEncerradoSelo: 'Contrato encerrado em {d}',
+    clCarroDesde: '(desde {d})',
+    clTrocas: 'Trocas de carro',
+    clTrocaTxt: 'Em {d}: {de} → {para}{o}',
+    clTrocaCom: ' (trocou com {n})',
+    fl_unidadeTroca: 'Trocou de carro no meio do contrato? Use o botão Trocar carro no cartão do cliente: ele guarda o histórico e não precisa mexer aqui.',
+    en_titulo: 'Encerrar contrato',
+    en_data: 'Dia em que o carro foi devolvido',
+    en_dataAjuda: 'Pode ser antes do prazo combinado. A cobrança semanal para nesse dia e o carro fica livre pra outro cliente.',
+    en_caucao: 'A caução de {v} vai pra "acertar": depois de salvar, é só acertar (devolver tudo ou descontar).',
+    en_aviso: 'Engano? Dá pra desfazer pelo botão no cartão do cliente, enquanto a caução não for acertada.',
+    en_salvar: 'Encerrar contrato',
+    en_feito: 'Contrato de {n} encerrado em {d} ({c}).',
+    en_feitoAjuda: 'Se quiser, já faça o acerto da caução e imprima a vistoria da devolução.',
+    en_acertar: 'Acertar caução ({v})',
+    en_vistoria: 'Imprimir vistoria da devolução',
+    encerradoOk: 'Contrato de {n} encerrado em {d}',
+    encerrarDesfeito: 'Encerramento desfeito: devolução volta pra {d}',
+    erroEncerrarAntes: 'A data não pode ser antes do começo com esse carro.',
+    erroEncerrarDepois: 'A data não pode ser depois da devolução combinada. Pra ir além, use Renovar.',
+    tc_titulo: 'Trocar carro',
+    tc_resumo: '{n} · hoje com {c} · {v} por semana',
+    tc_data: 'Dia da troca',
+    tc_dataAjuda: 'A partir desse dia o cliente fica com o carro novo. O contrato continua o mesmo: valor, dia de pagamento e semanas já pagas não mudam.',
+    tc_para: 'Carro novo',
+    tc_comCliente: 'com {n}',
+    tc_reservado: 'tem reserva',
+    tc_osDois: 'Trocar os dois: {n} fica com o {c}',
+    tc_caucao: 'A caução de {v} passa pro contrato com o carro novo.',
+    tc_aviso: 'Depois de salvar, imprima o contrato novo (com o carro novo) pra assinar. O contrato antigo fica na lista, marcado com a data da troca.',
+    tc_salvar: 'Trocar carro',
+    tc_feito: '{n} agora está com {c} (desde {d}).',
+    tc_feitoAjuda: 'Imprima o contrato novo pra assinar. A caução continua guardada.',
+    tc_imprimir: 'Imprimir contrato novo de {n}',
+    trocaOk: '{n} agora está com {c}',
+    erroTrocaCarro: 'Escolha o carro novo.',
+    erroTrocaMesmo: 'Esse já é o carro do cliente.',
+    erroTrocaOcupado: 'Esse carro está com outro cliente nesse dia. Marque "Trocar os dois" ou escolha outro carro.',
+    erroTrocaOutroData: 'A data da troca está fora do contrato do outro cliente.',
+    // histórico do cliente e novo aluguel (07/12/2026)
+    btnHistorico: 'Histórico',
+    btnNovoAluguel: 'Novo aluguel',
+    clAlugueisAntes: 'Já alugou antes: {n} aluguel(éis) no histórico.',
+    novoAluguelTitulo: 'Novo aluguel',
+    novoAluguelAviso: 'O aluguel anterior ({c}, de {e} a {d}) fica guardado no histórico do cliente.',
+    novoAluguelSalvar: 'Começar novo aluguel',
+    fl_terminouAjuda: 'Esse aluguel já terminou. Pra alugar de novo, use o botão Novo aluguel no cartão: o anterior fica guardado no histórico.',
+    erroNovoAluguelCarro: 'Escolha o carro do novo aluguel.',
+    erroNovoAluguelEntrega: 'A entrega do novo aluguel não pode ser antes da devolução do anterior.',
+    hi_titulo: 'Histórico de {n}',
+    hi_resumo: '{n} aluguel(éis) com a Track Go. Tudo em ordem de data.',
+    hi_vazio: 'Ainda não tem nada no histórico.',
+    hi_inicio: 'Começou a alugar{k}: {c}, {v} por semana',
+    hi_aluguelN: ' ({n}º aluguel)',
+    hi_renovou: 'Renovou até {d}{v}',
+    hi_valorMudou: ', valor de {a} para {b}',
+    hi_trocou: 'Trocou de carro: {de} → {para}{o}',
+    hi_caucao: 'Caução de {v}',
+    hi_caucaoAcerto: 'Caução acertada: devolvido {v}{x}',
+    hi_encerrou: 'Devolveu o {c} (contrato encerrado{a})',
+    hi_antesDoPrazo: ', o prazo era {d}',
+    hi_terminou: 'Fim do prazo com o {c}',
+    hi_contrato: 'Contrato impresso ({c})',
+    hi_pagamentos: 'Pagamentos por carro',
+    hi_porCarro: '{c}: {n} semana(s) paga(s), {v}',
+    hi_semPagamentos: 'Nenhum pagamento marcado ainda.',
+    hi_imprimir: 'Imprimir histórico',
+    hi_linhaTempo: 'Linha do tempo',
+    hi_data: 'Data',
+    hi_oque: 'O que aconteceu',
+    hi_semanas: 'Semanas',
+    hi_total: 'Total',
+    // CPF de quem já foi cliente (07/12/2026)
+    cpfJaCliente: 'Esse CPF já é cliente: {n}.',
+    cpfComCarro: 'Está com o {c} agora.',
+    cpfUltimo: 'Último aluguel: {c}, de {e} a {d}.',
+    cpfSemAluguel: 'Cadastrado, ainda sem aluguel.',
+    cpfVezes: 'Já alugou {n} vezes.',
+    cpfUsarNovoAluguel: 'Usar o cadastro dele (novo aluguel)',
+    cpfUsarCadastro: 'Abrir o cadastro dele',
+    erroCpfRepetido: 'Já existe um cliente com esse CPF. Use o botão logo abaixo pra abrir o cadastro dele.',
+    fl_cpfPrimeiro: 'Comece pelo CPF: se a pessoa já foi cliente, o app mostra o cadastro dela.',
     imp_segundaVia: '2ª via · contrato impresso originalmente em {d} às {h}.',
     imp_contratoTitulo2via: 'Contrato particular de locação de veículo automotor (2ª via)',
     vp_titulo: 'Imprimir vistoria',
@@ -3554,7 +3764,7 @@ window.LOGO_MARCA = {
     fichaId: null, mes: hojeTxt().slice(0, 7), sim: simPadrao(), novoFixo: { nome: '', valor: '' }, erroNovoFixo: {},
     erroFixo: {}, erroConfig: {}, erroEmpresa: {}, erroContrato: {}, certezaRenovacao: null, certezaCusto: null, certezaFixo: null,
     // clientes, anexos e lembretes (dono)
-    kmLembrete: {}, erroKmLembrete: {}, certezaPagamento: null, certezaAnexo: null,
+    kmLembrete: {}, erroKmLembrete: {}, certezaPagamento: null, certezaAnexo: null, certezaContrato: null,
   };
   // campos do simulador: em reais e em %
   function simPadrao() { return { n: 10, ...Object.fromEntries([...SIM_REAIS, ...SIM_PCT].map((k) => [k, null])), erros: {} }; }
@@ -3584,6 +3794,19 @@ window.LOGO_MARCA = {
       const dataOk = (d) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(L.ms(`${d}T00:00`));
       const txt = (v, max) => typeof v === 'string' && v.length <= max;
       const dataOuVazio = (d) => d === '' || dataOk(d);
+      // aluguel guardado no histórico (07/12/2026): mesmas regras dos campos do aluguel atual
+      const renovOk = (v) => v === undefined || (Array.isArray(v) && v.every((r) => r && dataOk(r.em) && dataOk(r.desde) && dataOk(r.devolucao)
+        && r.antes && dataOuVazio(r.antes.devolucao) && int(r.antes.valor) && r.antes.valor >= 0));
+      const trocasOk = (v) => v === undefined || (Array.isArray(v) && v.length <= 100 && v.every((x) => x && dataOk(x.em) && dataOk(x.data)
+        && /^u\d+$/.test(x.de) && /^u\d+$/.test(x.para) && (x.com === undefined || /^cl\d+$/.test(x.com))));
+      const encOk = (e) => e === undefined || e === null || (dataOk(e.em) && dataOk(e.data) && dataOuVazio(e.antes) && typeof e.fechou === 'boolean');
+      const acertoOk = (a) => a === undefined || a === null || (dataOk(a.data) && int(a.descontado) && a.descontado >= 0 && int(a.devolvido) && a.devolvido >= 0 && txt(a.motivo, 200));
+      const aluguelOk = (a) => a && typeof a === 'object' && !Array.isArray(a) && /^u\d+$/.test(a.unidade) && dataOk(a.entrega) && dataOuVazio(a.devolucao ?? '')
+        && (a.diaVenc === undefined || (int(a.diaVenc) && a.diaVenc >= 0 && a.diaVenc <= 6)) && int(a.valorSemanal) && a.valorSemanal >= 0
+        && renovOk(a.renovacoes) && trocasOk(a.trocas) && (a.carroDesde === undefined || dataOuVazio(a.carroDesde)) && encOk(a.encerrado)
+        && (a.caucao === undefined || (int(a.caucao) && a.caucao >= 0)) && (a.caucaoData === undefined || dataOuVazio(a.caucaoData)) && acertoOk(a.caucaoAcerto)
+        && (a.caucaoParc === undefined || (int(a.caucaoParc.n) && L.PERIODOS_CAUCAO.includes(a.caucaoParc.per)))
+        && Object.keys(a).every((k) => L.CAMPOS_ALUGUEL.includes(k) || L.CAMPOS_CAUCAO.includes(k));
       const clienteOk = (c) => /^cl\d+$/.test(c.id) && txt(c.nome, 80) && txt(c.cpf, 14) && /^\d{11}$/.test(c.cnhNumero)
         && L.CATEGORIAS_CNH.includes(c.cnhCategoria) && dataOk(c.cnhValidade) && txt(c.endereco, 160) && txt(c.fone, 20) && txt(c.email, 120)
         && typeof c.antecedentes.ok === 'boolean' && dataOuVazio(c.antecedentes.data) && txt(c.antecedentes.obs, 200)
@@ -3596,7 +3819,15 @@ window.LOGO_MARCA = {
           && L.PERIODOS_CAUCAO.includes(c.caucaoParc.per)))
         && (c.rg === undefined || txt(c.rg, 20))
         && (c.contratos === undefined || (Array.isArray(c.contratos) && c.contratos.length <= 50 && c.contratos.every((f) => f && typeof f === 'object'
-          && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(f.em) && dataOk(f.ini) && f.cli && typeof f.cli.nome === 'string' && f.P && f.P.k && f.op)))
+          && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(f.em) && dataOk(f.ini) && f.cli && typeof f.cli.nome === 'string' && f.P && f.P.k && f.op
+          && (f.uid === undefined || (typeof f.uid === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(-\d{1,3})?$/.test(f.uid)))
+          && (f.fim === undefined || dataOk(f.fim)) && (f.motivo === undefined || ['devolucao', 'troca'].includes(f.motivo)))))
+        && (c.alugueis === undefined || (Array.isArray(c.alugueis) && c.alugueis.length <= L.MAX_ALUGUEIS && c.alugueis.every(aluguelOk)))
+        && (c.carroDesde === undefined || dataOuVazio(c.carroDesde))
+        && (c.trocas === undefined || (Array.isArray(c.trocas) && c.trocas.length <= 100 && c.trocas.every((x) => x && dataOk(x.em) && dataOk(x.data)
+          && /^u\d+$/.test(x.de) && /^u\d+$/.test(x.para) && (x.com === undefined || /^cl\d+$/.test(x.com)))))
+        && (c.encerrado === undefined || c.encerrado === null || (dataOk(c.encerrado.em) && dataOk(c.encerrado.data) && dataOuVazio(c.encerrado.antes)
+          && typeof c.encerrado.fechou === 'boolean'))
         && (c.renovacoes === undefined || (Array.isArray(c.renovacoes) && c.renovacoes.every((r) => r && dataOk(r.em) && dataOk(r.desde) && dataOk(r.devolucao)
           && r.antes && dataOuVazio(r.antes.devolucao) && int(r.antes.valor) && r.antes.valor >= 0
           && (r.antes.caucaoAcerto === undefined || (dataOk(r.antes.caucaoAcerto.data) && int(r.antes.caucaoAcerto.devolvido))))));
@@ -4281,10 +4512,14 @@ window.LOGO_MARCA = {
     const k = L.indicadores(E, hojeTxt());
     if (!D.CONFIG.reservas) {
       // sem reserva pelo app: "alugado" vem do cliente semanal com carro (e da situação do carro)
-      const alugados = E.unidades.filter((u) => L.estadoCarro(E, u, hojeData()) === 'alugado').length, guardado = L.caucoesGuardadas(E.clientes);
+      // 07/12/2026 (auditoria): três números que somam a frota inteira: alugados + livres + parados
+      const estados = E.unidades.map((u) => L.estadoCarro(E, u, hojeData())), conta = (s) => estados.filter((x) => x === s).length;
+      const alugados = conta('alugado'), livres = conta('disponivel'), vist = conta('vistoria'), manut = conta('manutencao'), guardado = L.caucoesGuardadas(E.clientes);
+      const porque = [vist ? t('kpiEmVistoria', { n: vist }) : '', manut ? t('kpiEmManutencao', { n: manut }) : ''].filter(Boolean).join(' · ');
       return `<div class="kpis">
-      <div class="kpi"><small>${t('kpiNaRua')}</small><b>${alugados} <i>${t('kpiDeFrota', { n: k.frota })}</i></b></div>
-      <div class="kpi"><small>${t('kpiParados')}</small><b>${k.vistoria} / ${k.manutencao}</b></div>
+      <div class="kpi"><small>${t('kpiNaRua')}</small><b>${alugados} <i>${t('kpiDeFrota', { n: estados.length })}</i></b></div>
+      <div class="kpi"><small>${t('kpiLivres')}</small><b>${livres}</b></div>
+      <div class="kpi"><small>${t('kpiParadosN')}</small><b>${vist + manut}${porque ? ` <i>${esc(porque)}</i>` : ''}</b></div>
       ${guardado ? `<div class="kpi"><small>${t('kpiCaucoes')}</small><b>${esc(moeda(guardado))}</b></div>` : ''}
     </div>`;
     }
@@ -4379,16 +4614,17 @@ window.LOGO_MARCA = {
 
   function frotaLista() {
     const carros = E.unidades.filter((u) => naLoja(u.local));
+    const variasLojas = D.LOCAIS.length > 1; // loja única: a coluna "Loja" não informa nada (e cortava no celular)
     return `${filtroLojas()}<div class="frota-topo"><button class="botao verde" data-acao="novoCarro">+ ${t('cadastrarCarro')}</button></div>
       <div class="tabela-rolo" id="rolo-frota" tabindex="0"><table class="tabela">
-      <thead><tr><th>${t('placaCarro')}</th><th>${t('colCarro')}</th><th>${t('colLocal')}</th><th class="num">${t('colKm')}</th><th>${t('colSituacao')}</th><th></th></tr></thead>
+      <thead><tr><th>${t('placaCarro')}</th><th>${t('colCarro')}</th>${variasLojas ? `<th>${t('colLocal')}</th>` : ''}<th class="num">${t('colKm')}</th><th>${t('colSituacao')}</th><th></th></tr></thead>
       <tbody>${carros.map((u) => {
         const estado = L.estadoCarro(E, u, hojeData());
         const botao = estado === 'alugado' ? `<button class="fino" disabled>${t('mandarManutencao')}</button>`
           : estado === 'disponivel' ? `<button class="fino" data-acao="manutencao" data-x="${u.id}">${t('mandarManutencao')}</button>`
           : `<button class="fino" data-acao="liberar" data-x="${u.id}">${t('liberar')}</button>`;
         return `<tr>
-          <td>${placaHTML(u.placa)}</td><td>${esc(modelo(u.modelo).nome)}<small>${t('cat_' + modelo(u.modelo).cat)} · ${esc(u.ano)}${u.cor ? ` · ${esc(u.cor)}` : ''}</small></td><td>${esc(local(u.local).nome)}</td>
+          <td>${placaHTML(u.placa)}</td><td>${esc(modelo(u.modelo).nome)}<small>${t('cat_' + modelo(u.modelo).cat)} · ${esc(u.ano)}${u.cor ? ` · ${esc(u.cor)}` : ''}</small></td>${variasLojas ? `<td>${esc(local(u.local).nome)}</td>` : ''}
           <td class="num">${esc(Number(u.km).toLocaleString(LOCALE))}</td>
           <td><span class="selo car-${estado}">${t('car_' + estado)}</span></td>
           <td><span class="acoes-linha">${botao}<button class="fino" data-acao="editarCarro" data-x="${u.id}">${t('editarCarro')}</button></span></td>
@@ -4496,9 +4732,11 @@ window.LOGO_MARCA = {
   }
 
   function contaMargem(mg) {
+    // reserva pelo app desligada e nenhuma reserva no mês: a linha de reservas some e o aluguel semanal aparece sempre
+    const deReservas = mg.receita - mg.semanal - (mg.caucaoRetida || 0), semReserva = !D.CONFIG.reservas && !mg.reservas && !deReservas;
     const linhas = [
-      [t(mg.reservas === 1 ? 'mgReceitaUma' : 'mgReceita', { n: mg.reservas, d: mg.diarias }), mg.receita - mg.semanal - (mg.caucaoRetida || 0)],
-      ...(mg.semanal ? [[t('mgSemanal'), mg.semanal]] : []),
+      ...(semReserva ? [] : [[t(mg.reservas === 1 ? 'mgReceitaUma' : 'mgReceita', { n: mg.reservas, d: mg.diarias }), deReservas]]),
+      ...(mg.semanal || semReserva ? [[t('mgSemanal'), mg.semanal]] : []),
       ...(mg.caucaoRetida ? [[t('mgCaucao'), mg.caucaoRetida]] : []),
       [t('mgManutencao'), -mg.manutencao],
       [t('mgCustos'), -mg.custos],
@@ -4560,13 +4798,13 @@ window.LOGO_MARCA = {
         </div>
         ${mesNav()}
         <section class="bloco"><h3 class="rotulo">${t('fichaMargem')}</h3>${contaMargem(mg)}${manutDoMes(u)}</section>
-        <section class="bloco"><h3 class="rotulo">${t('fichaReservas')}</h3>
+        ${!D.CONFIG.reservas && !res.length ? '' : `<section class="bloco"><h3 class="rotulo">${t('fichaReservas')}</h3>
           ${res.length ? `<div class="tabela-rolo"><table class="tabela">
             <thead><tr><th>${t('colCodigo')}</th><th>${t('colCliente')}</th><th>${t('retirada')}</th><th>${t('devolucao')}</th><th class="num">${t('total')}</th><th>${t('colSituacao')}</th></tr></thead>
             <tbody>${res.map((r) => `<tr><td><button class="link mono" data-acao="abrirReserva" data-x="${r.id}">${esc(r.codigo)}</button></td><td>${esc(r.motorista.nome)}</td>
               <td>${esc(dataHora(r.ini))}</td><td>${esc(dataHora(r.fim))}</td><td class="num">${esc(moeda(r.status === 'cancelada' ? r.multa : r.total))}</td>
               <td><span class="selo st-${r.status}">${t('st_' + r.status)}</span></td></tr>`).join('')}</tbody></table></div>` : `<p class="nota">${t('fichaSemReservas')}</p>`}
-        </section>
+        </section>`}
         <section class="bloco"><h3 class="rotulo">${t('fichaCustos')}</h3>
           ${u.fipe ? `<p class="nota">${esc(t('fichaIpva', { l: moeda(L.ipva(u.fipe, cfg.aliqLocadora)), a: pctTxt(cfg.aliqLocadora), p: moeda(L.ipva(u.fipe, cfg.aliqParticular)), b: pctTxt(cfg.aliqParticular) }))}</p>` : ''}
           ${listaCustos(u)}
@@ -4605,7 +4843,7 @@ window.LOGO_MARCA = {
       const u = E.unidades.find((x) => x.id === mg.unidade), pos = i === 0 ? 'topo-rank' : i === f.carros.length - 1 ? 'fundo-rank' : '';
       return `<tr class="${pos}"><td class="mono">${i + 1}º</td>
         <td><button class="link" data-acao="verFicha" data-x="${u.id}">${esc(u.placa)}</button><small>${esc(modelo(u.modelo).nome)}</small></td>
-        <td class="num">${esc(moeda(mg.receita))}<small>${esc(t('mgDiarias', { n: mg.diarias }))}</small></td>
+        <td class="num">${esc(moeda(mg.receita))}${!D.CONFIG.reservas && !mg.diarias ? '' : `<small>${esc(t('mgDiarias', { n: mg.diarias }))}</small>`}</td>
         <td class="num">${esc(moeda(mg.custoCarro))}</td><td class="num">${esc(moeda(mg.fixo))}</td>
         <td class="num">${moedaSinal(mg.lucro)}</td><td class="num">${esc(margemTxt(mg.margem))}</td></tr>`;
     }).join('');
@@ -4623,7 +4861,7 @@ window.LOGO_MARCA = {
       ${melhor ? `<div class="manut-resumo"><span class="selo ok">${esc(t('mgMelhor', { p: placaDe(melhor), v: moeda(melhor.lucro) }))}</span>
         <span class="selo pare">${esc(t('mgPior', { p: placaDe(pior), v: moeda(pior.lucro) }))}</span>
         <button class="fino" data-acao="novoCusto" data-x="${esc(UI.fichaId || '')}">+ ${t('lancarCusto')}</button></div>` : ''}
-      <p class="nota">${t('mgAjuda')}</p>
+      <p class="nota">${t(!D.CONFIG.reservas && !f.carros.some((mg) => mg.reservas || mg.diarias) ? 'mgAjudaSemanal' : 'mgAjuda')}</p>
       ${linhas ? `<div class="tabela-rolo" id="rolo-margem" tabindex="0"><table class="tabela rank">
         <thead><tr><th></th><th>${t('colCarro')}</th><th class="num">${t('mgColReceita')}</th><th class="num">${t('mgColCustos')}</th><th class="num">${t('mgColFixo')}</th><th class="num">${t('mgLucro')}</th><th class="num">${t('mgMargem')}</th></tr></thead>
         <tbody>${linhas}</tbody></table></div>` : `<p class="vazio">${t('semCarros')}</p>`}
@@ -4817,7 +5055,7 @@ window.LOGO_MARCA = {
         <div class="lem-txt"><strong>${t('lemDoc')} · ${esc(c.nome)}</strong>
           <small>${esc(carroTxt(c.unidade))} · ${esc(t('lemDocTxt', { q: l.falta.map((d) => t('doc_' + d)).join(' + '), n: l.dias }))}</small></div>
         <span class="selo atencao">${t('lemDocSelo')}</span>
-        <button class="botao verde" data-acao="anexarDoc" data-x="${c.id}" data-y="${l.id}" data-z="${l.falta[0]}">${t('btnAnexar')}</button>
+        <button class="botao verde" data-acao="anexarDoc" data-x="${c.id}" data-y="${esc(l.id)}" data-z="${l.falta[0]}">${t('btnAnexar')}</button>
       </li>`;
     const itemCau = ({ c, l }) => `<li class="lem lem-hoje">
         <div class="lem-txt"><strong>${t('lemCaucao')} · ${esc(c.nome)}</strong>
@@ -4859,7 +5097,7 @@ window.LOGO_MARCA = {
       const falta = pend && pend.falta.includes(d);
       return `<span class="doc-linha">${lista.length ? `<span class="selo ok">✓ ${t('doc_' + d)}</span>` : falta ? `<span class="selo atencao">${esc(t('docFalta', { d: t('doc_' + d) }))}</span>` : `<small>${t('doc_' + d)}</small>`}
         ${lista.map((a) => `<button class="fino" data-acao="abrirAnexo" data-x="${a.id}" aria-label="${esc(t('docAbrir') + ': ' + a.nome)}">${t('docAbrir')}</button>`).join('')}
-        <button class="fino" data-acao="anexarDoc" data-x="${c.id}" data-y="${id}" data-z="${d}">${t(lista.length ? 'docMais' : 'btnAnexar')}</button></span>`;
+        <button class="fino" data-acao="anexarDoc" data-x="${c.id}" data-y="${esc(id)}" data-z="${d}">${t(lista.length ? 'docMais' : 'btnAnexar')}</button></span>`;
     }).join('');
   }
 
@@ -4880,8 +5118,10 @@ window.LOGO_MARCA = {
       <small>${esc(t('cnhTxt', { c: c.cnhCategoria, d: dataBR(c.cnhValidade) }))} · nº ${esc(c.cnhNumero)}</small>
       ${a.obs ? `<small>${esc(a.obs)}</small>` : ''}
       ${cau && c.caucaoParc ? `<small>${esc(t('imp_caucaoParcelada'))}: ${esc(parcelasTxt(c))}</small>` : ''}
-      ${c.unidade ? `<small><strong>${esc(t('clCarro', { c: carroTxt(c.unidade) }))}</strong></small>
+      ${encerradoAtivo(c) ? `<span class="selo ok">${esc(t('clEncerradoSelo', { d: dataBR(c.devolucao) }))}</span>` : ''}
+      ${c.unidade ? `<small><strong>${esc(t('clCarro', { c: carroTxt(c.unidade) }))}</strong>${c.carroDesde && c.carroDesde > c.entrega ? ` ${esc(t('clCarroDesde', { d: dataBR(c.carroDesde) }))}` : ''}</small>
         <small>${esc(t('clPeriodo', { e: dataBR(c.entrega), d: c.devolucao ? dataBR(c.devolucao) : t('clSemDevolucao') }))}</small>
+        ${(c.alugueis || []).length ? `<small>${esc(t('clAlugueisAntes', { n: c.alugueis.length }))}</small>` : ''}
         <small>${esc(t('clValor', { v: moeda(c.valorSemanal), d: t('sem_' + c.diaVenc).toLocaleLowerCase(LOCALE) }))}</small>` : `<small>${t('clSemCarro')}</small>`}
       ${(c.renovacoes || []).length ? `<h3 class="rotulo">${t('clRenovacoes')}</h3><ul class="manut-regs renov">${c.renovacoes.map((r, i) => {
         const valor = i + 1 < c.renovacoes.length ? c.renovacoes[i + 1].antes.valor : c.valorSemanal;
@@ -4891,10 +5131,16 @@ window.LOGO_MARCA = {
           <button class="fino" data-acao="imprimirTermo" data-x="${c.id}" data-y="${i}">${t('btnTermo')}</button>
           ${ultima ? `<button class="fino" data-acao="desfazerRenovacao" data-x="${c.id}">${t(UI.certezaRenovacao === c.id ? 'desfazerRenovacaoCerteza' : 'desfazerRenovacao')}</button>` : ''}</li>`;
       }).join('')}</ul>` : ''}
-      ${(c.contratos || []).length ? `<h3 class="rotulo">${t('clContratos')}</h3><ul class="manut-regs renov">${c.contratos.map((f, i) => ({ f, i })).reverse().map(({ f, i }) =>
-        `<li><span>${esc(t('clContratoTxt', { e: dataBR(f.em.slice(0, 10)), h: f.em.slice(11, 16), p: f.cli.devolucao ? t('clContratoPeriodo', { i: dataBR(f.ini), d: dataBR(f.cli.devolucao) }) : t('clContratoAberto', { i: dataBR(f.ini) }), v: moeda(f.cli.valorSemanal) }))}</span>
+      ${(c.trocas || []).length ? `<h3 class="rotulo">${t('clTrocas')}</h3><ul class="manut-regs renov">${c.trocas.map((x) =>
+        `<li><span>${esc(t('clTrocaTxt', { d: dataBR(x.data), de: carroTxt(x.de), para: carroTxt(x.para), o: x.com && clienteId(x.com) ? t('clTrocaCom', { n: clienteId(x.com).nome }) : '' }))}</span></li>`).join('')}</ul>` : ''}
+      ${(c.contratos || []).length ? `<h3 class="rotulo">${t('clContratos')}</h3><ul class="manut-regs renov">${c.contratos.map((f, i) => ({ f, i })).reverse().map(({ f, i }) => {
+        const uid = L.idContrato(f), certeza = UI.certezaContrato === `${c.id}|${uid}`;
+        const temPapel = E.anexos.some((a) => a.dono === c.id && a.ref === uid);
+        return `<li><span>${esc(t('clContratoTxt', { e: dataBR(f.em.slice(0, 10)), h: f.em.slice(11, 16), p: f.cli.devolucao ? t('clContratoPeriodo', { i: dataBR(f.ini), d: dataBR(f.cli.devolucao) }) : t('clContratoAberto', { i: dataBR(f.ini) }), v: moeda(f.cli.valorSemanal) }))}${f.fim ? esc(t(f.motivo === 'troca' ? 'clContratoTrocou' : 'clContratoEncerrado', { d: dataBR(f.fim) })) : ''}</span>
           <button class="fino" data-acao="reimprimirContrato" data-x="${c.id}" data-y="${i}">${t('btnReimprimir')}</button>
-          ${docsContrato(c, f, i === c.contratos.length - 1)}</li>`).join('')}</ul>` : ''}
+          <button class="fino" data-acao="apagarContrato" data-x="${c.id}" data-y="${esc(uid)}">${t(certeza ? (temPapel ? 'apagarContratoCertezaPapel' : 'apagarManutCerteza') : 'apagarManut')}</button>
+          ${docsContrato(c, f, i === c.contratos.length - 1)}</li>`;
+      }).join('')}</ul>` : ''}
       ${cau && cau.estado === 'acertada' ? `<small>${esc(t('cauAcertadaTxt', { v: moeda(cau.valor), r: moeda(cau.devolvido),
         x: cau.descontado ? t('cauDescontoTxt', { d: moeda(cau.descontado), m: cau.motivo }) : '' }))}</small>` : ''}
       ${pagos.length ? `<h3 class="rotulo">${t('clPagamentos')}</h3><ul class="manut-regs">${pagos.map((p) => `<li><span>${esc(t('clPagoEm', { v: dataBR(p.venc), r: moeda(p.valor), p: dataBR(p.data) }))}</span>
@@ -4902,9 +5148,14 @@ window.LOGO_MARCA = {
         <button class="fino" data-acao="apagarPagamento" data-x="${p.id}">${t(UI.certezaPagamento === p.id ? 'apagarManutCerteza' : 'apagarManut')}</button></li>`).join('')}</ul>` : ''}
       <span class="acoes-linha">${cau && cau.estado === 'acertar' ? `<button class="botao verde" data-acao="acertarCaucao" data-x="${c.id}">${t('acertarCaucao')}</button>` : ''}
         ${c.unidade ? `<button class="fino" data-acao="renovarCliente" data-x="${c.id}">${t('btnRenovar')}</button>
+        ${encerradoAtivo(c) ? (c.caucaoAcerto ? '' : `<button class="fino" data-acao="desfazerEncerrar" data-x="${c.id}">${t(UI.certezaContrato === `${c.id}|encerrar` ? 'desfazerRenovacaoCerteza' : 'btnDesfazerEncerrar')}</button>`)
+          : L.aluguelTerminou(c, hoje) ? '' : `<button class="fino" data-acao="abrirEncerrar" data-x="${c.id}">${t('btnEncerrar')}</button>
+        <button class="fino" data-acao="abrirTroca" data-x="${c.id}">${t('btnTrocarCarro')}</button>`}
+        ${L.aluguelTerminou(c, hoje) ? `<button class="botao verde" data-acao="novoAluguel" data-x="${c.id}">${t('btnNovoAluguel')}</button>` : ''}
         <button class="fino" data-acao="abrirContrato" data-x="${c.id}">${t('btnContrato')}</button>
         <button class="fino" data-acao="abrirVistoriaPapel" data-x="${c.id}">${t('btnVistoria')}</button>` : ''}
         <button class="fino" data-acao="editarCliente" data-x="${c.id}">${t('editarCarro')}</button>
+        ${c.unidade || (c.alugueis || []).length || (c.contratos || []).length ? `<button class="fino" data-acao="abrirHistorico" data-x="${c.id}">${t('btnHistorico')}</button>` : ''}
         <button class="fino" data-acao="abrirAnexos" data-x="${c.id}">${esc(t('anexosN', { n: anexosDe(c.id).length }))}</button>
         <button class="fino" data-acao="imprimirCliente" data-x="${c.id}">${t('imp_btnFicha')}</button>
         ${cau ? `<button class="fino" data-acao="imprimirCaucao" data-x="${c.id}">${t(cau.estado === 'acertada' ? 'imp_btnAcerto' : 'imp_btnCaucao')}</button>` : ''}</span>
@@ -5280,8 +5531,8 @@ window.LOGO_MARCA = {
       : id === 'hoje' && pendentes ? t('abaHojeN', { n: pendentes }) : t(k));
     return `<section class="sup-painel" aria-label="${t('vistaLocadora')}">
       <div class="rolo" id="rolo-painel"><div class="painel-miolo gut">
-        ${kpis()}
         <nav class="abas-painel" role="group">${abas.map(([id, k]) => `<button data-acao="abaPainel" data-x="${id}" aria-pressed="${UI.abaPainel === id}">${rotuloAba(id, k)}</button>`).join('')}</nav>
+        ${UI.abaPainel === 'hoje' ? kpis() : '' /* 07/12/2026: indicadores só na aba Hoje (comiam um terço da tela do celular em todas) e abaixo das abas, pra barra não pular de lugar */}
         ${corpo}
       </div></div>
     </section>`;
@@ -5484,18 +5735,35 @@ window.LOGO_MARCA = {
     </div></div>`;
   }
 
+  // cadastro novo com CPF de quem já foi cliente (07/12/2026): mostra quem é e leva pro cadastro dele, sem digitar tudo de novo
+  function avisoCpfExiste(cpf) {
+    const o = L.clientePorCpf(E.clientes, cpf);
+    if (!o) return '';
+    const hoje = hojeData(), voltas = (o.alugueis || []).length + (o.unidade ? 1 : 0);
+    const situ = o.unidade && !L.aluguelTerminou(o, hoje) ? t('cpfComCarro', { c: carroTxt(o.unidade) })
+      : o.unidade ? t('cpfUltimo', { c: carroTxt(o.unidade), e: dataBR(o.entrega), d: dataBR(o.devolucao) })
+        : (o.alugueis || []).length ? t('cpfUltimo', { c: carroTxt(o.alugueis.slice(-1)[0].unidade), e: dataBR(o.alugueis.slice(-1)[0].entrega), d: o.alugueis.slice(-1)[0].devolucao ? dataBR(o.alugueis.slice(-1)[0].devolucao) : '–' })
+          : t('cpfSemAluguel');
+    return `<div class="certeza" role="alert"><p><strong>${esc(t('cpfJaCliente', { n: o.nome }))}</strong></p>
+      <p>${esc(situ)}${voltas > 1 ? ` ${esc(t('cpfVezes', { n: voltas }))}` : ''}</p>
+      <div class="certeza-botoes"><button class="botao verde" data-acao="usarCadastro" data-x="${o.id}">${t(L.aluguelTerminou(o, hoje) ? 'cpfUsarNovoAluguel' : 'cpfUsarCadastro')}</button></div></div>`;
+  }
+
   function modalCliente() {
     const c = UI.modal, f = c.f, e = c.erros, atual = c.cliente ? clienteId(c.cliente) : null, hoje = hojeData();
-    const titulo = t(atual ? 'editarClienteTitulo' : 'cadastrarCliente');
+    const titulo = t(c.novoAluguel ? 'novoAluguelTitulo' : atual ? 'editarClienteTitulo' : 'cadastrarCliente');
     const erroSel = (k) => (e[k] ? `<p id="fl-${k}-erro" class="erro" role="alert">${t(e[k])}</p>` : '');
     const carros = [['', t('fl_semCarro')], ...E.unidades.map((u) => [u.id, nomeCarro(u)])];
     const semana = [['', '–'], ...[1, 2, 3, 4, 5, 6, 0].map((n) => [String(n), t('sem_' + n)])];
     return `<div class="jan-fundo"><div class="janela" role="dialog" aria-modal="true" aria-label="${esc(titulo)}">
       <button class="fechar" id="jan-fechar" data-acao="fecharModal" aria-label="${t('fechar')}">×</button>
       <h2 class="titulo">${esc(titulo)}</h2>
-      <p class="nota">${t('avisoDados')}</p>
+      ${c.novoAluguel && atual ? `<p class="nota"><strong>${esc(t('novoAluguelAviso', { c: carroTxt(atual.unidade), e: dataBR(atual.entrega), d: dataBR(atual.devolucao) }))}</strong></p>` : ''}
+      ${!c.novoAluguel && atual && L.aluguelTerminou(atual, hoje) ? `<p class="nota">${t('fl_terminouAjuda')}</p>` : ''}
+      ${atual ? '' : `${campoForm('fl', 'cpf', 'fl_cpf', 'type="text" inputmode="numeric" maxlength="14" autocomplete="off"', t('fl_cpfPrimeiro'))}
+      <div id="fl-cpfExiste" aria-live="polite">${avisoCpfExiste(f.cpf)}</div>`}
       ${campoForm('fl', 'nome', 'fl_nome', 'type="text" maxlength="80" autocomplete="off"')}
-      ${campoForm('fl', 'cpf', 'fl_cpf', 'type="text" inputmode="numeric" maxlength="14" autocomplete="off"')}
+      ${atual ? campoForm('fl', 'cpf', 'fl_cpf', 'type="text" inputmode="numeric" maxlength="14" autocomplete="off"') : ''}
       ${campoForm('fl', 'rg', 'fl_rg', 'type="text" maxlength="20" autocomplete="off"')}
       ${campoForm('fl', 'cnhNumero', 'fl_cnhNumero', 'type="text" inputmode="numeric" maxlength="14" autocomplete="off"')}
       <div class="campo-claro"><label for="fl-cnhCategoria">${t('fl_cnhCategoria')}</label>
@@ -5511,7 +5779,8 @@ window.LOGO_MARCA = {
       ${campoForm('fl', 'antObs', 'fl_antObs', 'type="text" maxlength="200" autocomplete="off"')}
       <h3 class="rotulo">${t('fl_aluguel')}</h3>
       <div class="campo-claro"><label for="fl-unidade">${t('fl_unidade')}</label>
-        <select id="fl-unidade" data-campo="fl.unidade" aria-invalid="${!!e.unidade}">${opcoes(carros, f.unidade)}</select>${erroSel('unidade')}</div>
+        <select id="fl-unidade" data-campo="fl.unidade" aria-invalid="${!!e.unidade}">${opcoes(carros, f.unidade)}</select>${erroSel('unidade')}
+        ${atual && atual.unidade ? `<p class="nota">${t('fl_unidadeTroca')}</p>` : ''}</div>
       ${campoForm('fl', 'entrega', 'fl_entrega', 'type="date"')}
       ${campoForm('fl', 'devolucao', 'fl_devolucao', 'type="date"', atual && atual.unidade ? `${t('fl_devolucaoAjuda')} ${t('fl_devolucaoRenovar')}` : t('fl_devolucaoAjuda'))}
       <div class="campo-claro"><label for="fl-diaVenc">${t('fl_diaVenc')}</label>
@@ -5519,7 +5788,7 @@ window.LOGO_MARCA = {
       ${campoForm('fl', 'valorSemanal', 'fl_valorSemanal', 'type="text" inputmode="decimal" maxlength="10" autocomplete="off"',
         atual && (atual.renovacoes || []).length ? t('fl_valorPeriodoAtual', { d: dataBR(L.inicioPeriodo(atual)) }) : undefined)}
       <h3 class="rotulo">${t('fl_caucaoTitulo')}</h3>
-      ${atual && atual.caucaoAcerto ? `<p class="nota">${esc(t('fl_caucaoTravada', { d: dataBR(atual.caucaoAcerto.data) }))}</p>`
+      ${atual && atual.caucaoAcerto && !c.novoAluguel ? `<p class="nota">${esc(t('fl_caucaoTravada', { d: dataBR(atual.caucaoAcerto.data) }))}</p>`
         : `${campoForm('fl', 'caucao', 'fl_caucao', 'type="text" inputmode="decimal" maxlength="10" autocomplete="off"', t('fl_caucaoAjuda'))}
       <div class="campo-claro"><label for="fl-caucaoForma">${t('fl_caucaoForma')}</label>
         <select id="fl-caucaoForma" data-campo="fl.caucaoForma" aria-invalid="${!!e.caucaoForma}">${opcoes([['vista', t('fl_caucaoVista')], ['dia', t('fl_caucaoPorDia')],
@@ -5527,8 +5796,8 @@ window.LOGO_MARCA = {
       ${f.caucaoForma && f.caucaoForma !== 'vista' ? campoForm('fl', 'caucaoParcelas', 'fl_caucaoParcelas', `type="text" inputmode="numeric" maxlength="3" autocomplete="off"`) : ''}
       ${f.caucaoForma && f.caucaoForma !== 'vista' ? campoForm('fl', 'caucaoData', 'fl_caucaoData1', 'type="date"') : campoForm('fl', 'caucaoData', 'fl_caucaoData', `type="date" max="${hoje}"`)}
       <p class="nota" id="fl-caucaoResumo" aria-live="polite">${esc(resumoParcelasForm(f))}</p>`}
-      <button class="botao verde largo" id="fl-salvar" data-acao="salvarCliente">${t('fl_salvar')}</button>
-      ${!atual ? '' : c.certezaRemover
+      <button class="botao verde largo" id="fl-salvar" data-acao="salvarCliente">${t(c.novoAluguel ? 'novoAluguelSalvar' : 'fl_salvar')}</button>
+      ${!atual || c.novoAluguel ? '' : c.certezaRemover
         ? `<div class="certeza" role="alert"><p>${esc(t('removerClienteCerteza', { n: atual.nome }))}</p>
           <div class="certeza-botoes"><button class="botao pare" data-acao="removerClienteSim">${t('simRemover')}</button><button class="botao linha" data-acao="removerClienteNao">${t('naoManter')}</button></div></div>`
         : `<button class="botao linha" data-acao="removerClientePedir">${t('removerCliente')}</button>`}
@@ -5627,6 +5896,198 @@ window.LOGO_MARCA = {
     const ok = salvar();
     log('renovação desfeita', `${c.id} ${r.desde}`);
     avisar(ok ? t('renovacaoDesfeita', { d: c.devolucao ? dataBR(c.devolucao) : t('clSemDevolucao'), v: moeda(c.valorSemanal) }) : t('erroSalvarAparelho'));
+    desenhar();
+  }
+
+  /* ---------- histórico do cliente (07/12/2026): linha do tempo de todos os aluguéis + pagamentos por carro ---------- */
+  function textoEvento(e) {
+    const n = (id) => (id ? carroTxt(id) : '–');
+    switch (e.tipo) {
+      case 'inicio': return t('hi_inicio', { c: n(e.unidade), v: moeda(e.valor), k: e.n > 1 ? t('hi_aluguelN', { n: e.n }) : '' });
+      case 'renovou': return t('hi_renovou', { d: dataBR(e.devolucao), v: e.de !== e.para ? t('hi_valorMudou', { a: moeda(e.de), b: moeda(e.para) }) : '' });
+      case 'trocou': return t('hi_trocou', { de: n(e.de), para: n(e.para), o: e.com && clienteId(e.com) ? t('clTrocaCom', { n: clienteId(e.com).nome }) : '' });
+      case 'caucao': return t('hi_caucao', { v: moeda(e.valor) });
+      case 'caucaoAcerto': return t('hi_caucaoAcerto', { v: moeda(e.devolvido), x: e.descontado ? t('cauDescontoTxt', { d: moeda(e.descontado), m: e.motivo }) : '' });
+      case 'encerrou': return t('hi_encerrou', { c: n(e.unidade), a: e.antes ? t('hi_antesDoPrazo', { d: dataBR(e.antes) }) : '' });
+      case 'terminou': return t('hi_terminou', { c: n(e.unidade) });
+      case 'contrato': return t('hi_contrato', { c: n(e.unidade) });
+      default: return '';
+    }
+  }
+  function modalHistorico() {
+    const m = UI.modal, c = clienteId(m.cliente);
+    if (!c) return '';
+    const h = L.historicoCliente(c, E.recebimentos, hojeData());
+    return `<div class="jan-fundo"><div class="janela" role="dialog" aria-modal="true" aria-label="${esc(t('hi_titulo', { n: c.nome }))}">
+      <button class="fechar" id="jan-fechar" data-acao="fecharModal" aria-label="${t('fechar')}">×</button>
+      <h2 class="titulo">${esc(t('hi_titulo', { n: c.nome }))}</h2>
+      <p class="nota">${esc(t('hi_resumo', { n: h.alugueis }))}</p>
+      ${h.eventos.length ? `<ul class="manut-regs renov historico">${h.eventos.map((e) => `<li data-tipo="${e.tipo}"><span><strong>${dataBR(e.data)}</strong> · ${esc(textoEvento(e))}</span></li>`).join('')}</ul>`
+        : `<p class="vazio">${t('hi_vazio')}</p>`}
+      <h3 class="rotulo">${t('hi_pagamentos')}</h3>
+      ${h.porCarro.length ? `<ul class="manut-regs">${h.porCarro.map((g) => `<li><span>${esc(t('hi_porCarro', { c: carroTxt(g.unidade), n: g.semanas, v: moeda(g.total) }))}</span></li>`).join('')}</ul>`
+        : `<p class="nota">${t('hi_semPagamentos')}</p>`}
+      <button class="botao verde largo" data-acao="imprimirHistorico" data-x="${c.id}">${t('hi_imprimir')}</button>
+    </div></div>`;
+  }
+  function imprimirHistorico(c) {
+    const h = L.historicoCliente(c, E.recebimentos, hojeData());
+    const total = h.porCarro.reduce((s, g) => s + g.total, 0), semanas = h.porCarro.reduce((s, g) => s + g.semanas, 0);
+    const corpo = fSecao(t('imp_dadosCliente'), fDados([[t('imp_nome'), c.nome], [t('cpf'), c.cpf], [t('imp_fone'), c.fone]]))
+      + fSecao(t('hi_linhaTempo'), h.eventos.length ? fTabela([[t('hi_data')], [t('hi_oque')]], h.eventos.map((e) => [dataBR(e.data), textoEvento(e)])) : `<p>${esc(t('hi_vazio'))}</p>`)
+      + fSecao(t('hi_pagamentos'), h.porCarro.length ? fTabela([[t('imp_carro')], [t('hi_semanas'), true], [t('imp_valor'), true]],
+        h.porCarro.map((g) => [carroTxt(g.unidade), String(g.semanas), moeda(g.total)]), [t('hi_total'), String(semanas), moeda(total)]) : `<p>${esc(t('hi_semPagamentos'))}</p>`);
+    log('histórico do cliente impresso', c.id);
+    imprimir(t('hi_titulo', { n: c.nome }), corpo);
+  }
+
+  /* ---------- encerrar contrato e trocar de carro (07/12/2026, pedido do Mineiro) ----------
+     Encerrar = o cliente devolveu o carro (antes do prazo ou no dia): a data vira a devolução, o carro fica livre,
+     a cobrança para ali e a caução vai pra "acertar". Trocar = o MESMO contrato (cobrança, valor e caução) segue com
+     outro carro a partir da data; se o carro novo está com outro cliente, dá pra trocar os dois de uma vez.
+     Nos dois casos o contrato impresso mais novo ganha a data do fim, pra lista mostrar o que aconteceu. */
+  const encerradoAtivo = (c) => !!(c.encerrado && c.devolucao === c.encerrado.data);
+  function fecharContratoImpresso(c, data, motivo) {
+    const f = (c.contratos || []).slice(-1)[0];
+    if (!f || f.fim) return false;
+    f.fim = data; f.motivo = motivo;
+    return true;
+  }
+
+  function modalEncerrar() {
+    const m = UI.modal, c = clienteId(m.cliente);
+    if (!c) return '';
+    const fechar = `<button class="fechar" id="jan-fechar" data-acao="fecharModal" aria-label="${t('fechar')}">×</button>`;
+    if (m.feito) {
+      const cau = L.situacaoCaucao(c, hojeData());
+      return `<div class="jan-fundo"><div class="janela" role="dialog" aria-modal="true" aria-label="${t('en_titulo')}">${fechar}
+        <h2 class="titulo">${t('en_titulo')}</h2>
+        <p class="specs"><strong>${esc(t('en_feito', { n: c.nome, d: dataBR(c.devolucao), c: carroTxt(c.unidade) }))}</strong></p>
+        <p class="nota">${t('en_feitoAjuda')}</p>
+        ${cau && cau.estado === 'acertar' ? `<button class="botao verde largo" data-acao="acertarCaucao" data-x="${c.id}">${esc(t('en_acertar', { v: moeda(c.caucao) }))}</button>` : ''}
+        <button class="botao linha largo" data-acao="abrirVistoriaPapel" data-x="${c.id}">${t('en_vistoria')}</button>
+        <button class="botao linha largo" data-acao="fecharModal">${t('rn_fechar')}</button>
+      </div></div>`;
+    }
+    const resumo = c.devolucao ? t('rn_resumo', { n: c.nome, c: carroTxt(c.unidade), d: dataBR(c.devolucao), v: moeda(c.valorSemanal) })
+      : t('rn_resumoAberto', { n: c.nome, c: carroTxt(c.unidade), v: moeda(c.valorSemanal) });
+    return `<div class="jan-fundo"><div class="janela" role="dialog" aria-modal="true" aria-label="${t('en_titulo')}">${fechar}
+      <h2 class="titulo">${t('en_titulo')}</h2>
+      <p class="specs">${esc(resumo)}</p>
+      ${campoForm('fe', 'data', 'en_data', `type="date" min="${L.inicioCarro(c)}"${c.devolucao ? ` max="${c.devolucao}"` : ''}`, t('en_dataAjuda'))}
+      ${c.caucao > 0 && !c.caucaoAcerto ? `<p class="nota">${esc(t('en_caucao', { v: moeda(c.caucao) }))}</p>` : ''}
+      <p class="nota">${t('en_aviso')}</p>
+      <button class="botao verde largo" id="fe-salvar" data-acao="salvarEncerrar">${t('en_salvar')}</button>
+    </div></div>`;
+  }
+
+  function salvarEncerrar() {
+    const m = UI.modal, c = clienteId(m.cliente);
+    if (!c || m.feito) { fecharModal(); desenhar(); return; }
+    const { erros, data } = L.validarEncerrar(m.f, c);
+    m.erros = erros;
+    if (Object.keys(erros).length) { log('encerrar com erro', Object.keys(erros).join(', ')); desenharModal(); focarErro('fe', erros); return; }
+    const antes = c.devolucao || '';
+    const fechou = fecharContratoImpresso(c, data, 'devolucao');
+    c.encerrado = { em: hojeData(), data, antes, fechou };
+    c.devolucao = data;
+    const ok = salvar();
+    log('contrato encerrado', `${c.id} ${c.unidade} em ${data} (antes ${antes || 'aberto'})`);
+    avisar(ok ? t('encerradoOk', { n: c.nome, d: dataBR(data) }) : t('erroSalvarAparelho'));
+    m.feito = true;
+    desenhar();
+    desenharModal();
+  }
+
+  // desfaz o encerramento (engano): volta a devolução de antes e reabre o contrato impresso
+  function desfazerEncerrar(id) {
+    const c = clienteId(id);
+    if (!c || !encerradoAtivo(c) || c.caucaoAcerto) return;
+    if (!pedirCerteza('certezaContrato', `${c.id}|encerrar`)) return;
+    const e = c.encerrado, f = (c.contratos || []).slice(-1)[0];
+    if (e.fechou && f && f.fim === e.data && f.motivo === 'devolucao') { delete f.fim; delete f.motivo; }
+    c.devolucao = e.antes;
+    c.encerrado = null;
+    UI.certezaContrato = null;
+    const ok = salvar();
+    log('encerramento desfeito', `${c.id} volta pra ${e.antes || 'aberto'}`);
+    avisar(ok ? t('encerrarDesfeito', { d: c.devolucao ? dataBR(c.devolucao) : t('clSemDevolucao') }) : t('erroSalvarAparelho'));
+    desenhar();
+  }
+
+  function modalTroca() {
+    const m = UI.modal, f = m.f, e = m.erros, c = clienteId(m.cliente);
+    if (!c) return '';
+    const fechar = `<button class="fechar" id="jan-fechar" data-acao="fecharModal" aria-label="${t('fechar')}">×</button>`;
+    if (m.feito) {
+      const o = m.outro ? clienteId(m.outro) : null;
+      return `<div class="jan-fundo"><div class="janela" role="dialog" aria-modal="true" aria-label="${t('tc_titulo')}">${fechar}
+        <h2 class="titulo">${t('tc_titulo')}</h2>
+        <p class="specs"><strong>${esc(t('tc_feito', { n: c.nome, c: carroTxt(c.unidade), d: dataBR(c.carroDesde) }))}</strong></p>
+        ${o ? `<p class="specs"><strong>${esc(t('tc_feito', { n: o.nome, c: carroTxt(o.unidade), d: dataBR(o.carroDesde) }))}</strong></p>` : ''}
+        <p class="nota">${t('tc_feitoAjuda')}</p>
+        <button class="botao verde largo" data-acao="abrirContrato" data-x="${c.id}">${esc(t('tc_imprimir', { n: c.nome }))}</button>
+        ${o ? `<button class="botao verde largo" data-acao="abrirContrato" data-x="${o.id}">${esc(t('tc_imprimir', { n: o.nome }))}</button>` : ''}
+        <button class="botao linha largo" data-acao="fecharModal">${t('rn_fechar')}</button>
+      </div></div>`;
+    }
+    const carros = [['', '–'], ...E.unidades.filter((u) => u.id !== c.unidade).map((u) => {
+      const o = L.dataValida(f.data) ? E.clientes.find((x) => x.id !== c.id && x.unidade === u.id && L.clienteNoPeriodo(x, f.data, f.data)) : null;
+      const reservado = !o && L.dataValida(f.data) && L.validarTroca({ data: f.data, para: u.id }, c, E).erros.para === 'erroCarroReservado';
+      return [u.id, o ? `${nomeCarro(u)} · ${t('tc_comCliente', { n: o.nome })}` : reservado ? `${nomeCarro(u)} · ${t('tc_reservado')}` : nomeCarro(u)];
+    })];
+    const outro = f.para && L.dataValida(f.data) ? E.clientes.find((x) => x.id !== c.id && x.unidade === f.para && L.clienteNoPeriodo(x, f.data, f.data)) : null;
+    return `<div class="jan-fundo"><div class="janela" role="dialog" aria-modal="true" aria-label="${t('tc_titulo')}">${fechar}
+      <h2 class="titulo">${t('tc_titulo')}</h2>
+      <p class="specs">${esc(t('tc_resumo', { n: c.nome, c: carroTxt(c.unidade), v: moeda(c.valorSemanal) }))}</p>
+      ${campoForm('ft', 'data', 'tc_data', `type="date" min="${L.inicioCarro(c)}"${c.devolucao ? ` max="${c.devolucao}"` : ''}`, t('tc_dataAjuda'))}
+      <div class="campo-claro"><label for="ft-para">${t('tc_para')}</label>
+        <select id="ft-para" data-campo="ft.para" aria-invalid="${!!e.para}"${e.para ? ' aria-describedby="ft-para-erro"' : ''}>${opcoes(carros, f.para)}</select>
+        ${e.para ? `<p id="ft-para-erro" class="erro" role="alert">${esc(t(e.para))}</p>` : ''}</div>
+      ${outro ? `<label class="marcar claro"><input id="ft-osDois" type="checkbox" data-campo="ft.osDois"${f.osDois ? ' checked' : ''}> ${esc(t('tc_osDois', { n: outro.nome, c: carroTxt(c.unidade) }))}</label>` : ''}
+      ${c.caucao > 0 && !c.caucaoAcerto ? `<p class="nota">${esc(t('tc_caucao', { v: moeda(c.caucao) }))}</p>` : ''}
+      <p class="nota">${t('tc_aviso')}</p>
+      <button class="botao verde largo" id="ft-salvar" data-acao="salvarTroca">${t('tc_salvar')}</button>
+    </div></div>`;
+  }
+
+  function trocarCarroDe(c, data, para, com) {
+    fecharContratoImpresso(c, data, 'troca');
+    c.trocas = [...(c.trocas || []), { em: hojeData(), data, de: c.unidade, para, ...(com ? { com } : {}) }].slice(-100);
+    c.unidade = para;
+    c.carroDesde = data;
+    if (c.encerrado) c.encerrado = null;
+  }
+
+  function salvarTroca() {
+    const m = UI.modal, c = clienteId(m.cliente);
+    if (!c || m.feito) { fecharModal(); desenhar(); return; }
+    const { erros, data, para, outro } = L.validarTroca(m.f, c, E);
+    m.erros = erros;
+    if (Object.keys(erros).length) { log('troca de carro com erro', Object.keys(erros).join(', ')); desenharModal(); focarErro('ft', erros); return; }
+    const de = c.unidade;
+    trocarCarroDe(c, data, para, outro && outro.id);
+    if (outro) trocarCarroDe(outro, data, de, c.id);
+    m.outro = outro ? outro.id : null;
+    const ok = salvar();
+    log('carro trocado', `${c.id} ${de} → ${para} em ${data}${outro ? ` (junto: ${outro.id} ${para} → ${de})` : ''}`);
+    avisar(ok ? t('trocaOk', { n: c.nome, c: carroTxt(para) }) : t('erroSalvarAparelho'));
+    m.feito = true;
+    desenhar();
+    desenharModal();
+  }
+
+  // apagar um contrato impresso da lista (impressão errada ou de teste). Os papéis anexados a ele continuam em Anexos.
+  function apagarContrato(id, uid) {
+    const c = clienteId(id);
+    if (!c || !(c.contratos || []).some((f) => L.idContrato(f) === uid)) return;
+    if (!pedirCerteza('certezaContrato', `${c.id}|${uid}`)) return;
+    c.contratos = c.contratos.filter((f) => L.idContrato(f) !== uid);
+    if (!c.contratos.length) delete c.contratos;
+    UI.certezaContrato = null;
+    const ok = salvar();
+    log('contrato impresso apagado da lista', `${c.id} ${uid}`);
+    avisar(ok ? t('contratoApagado') : t('erroSalvarAparelho'));
     desenhar();
   }
 
@@ -5799,7 +6260,7 @@ window.LOGO_MARCA = {
     const m = UI.modal;
     const antes = alvo.querySelector('.janela');
     const y = antes ? antes.scrollTop : 0;
-    const janelas = { vistoria: modalVistoria, checkin: modalCheckin, carro: modalCarro, manut: modalManut, custo: modalCusto, cliente: modalCliente, anexos: modalAnexos, copia: modalCopia, conta: modalConta, caucao: modalCaucao, renovar: modalRenovar, contrato: modalContrato, vistoriaPapel: modalVistoriaPapel };
+    const janelas = { vistoria: modalVistoria, checkin: modalCheckin, carro: modalCarro, manut: modalManut, custo: modalCusto, cliente: modalCliente, anexos: modalAnexos, copia: modalCopia, conta: modalConta, caucao: modalCaucao, renovar: modalRenovar, contrato: modalContrato, vistoriaPapel: modalVistoriaPapel, encerrar: modalEncerrar, troca: modalTroca, historico: modalHistorico };
     alvo.innerHTML = !m ? '' : janelas[m.tipo] ? janelas[m.tipo]() : modalReserva(reserva(m.id));
     const depois = alvo.querySelector('.janela');
     if (depois) depois.scrollTop = y;
@@ -6088,12 +6549,31 @@ window.LOGO_MARCA = {
     const c = UI.modal, atual = c.cliente ? clienteId(c.cliente) : null;
     if (c.cliente && !atual) { log('edição cancelada: o cliente não existe mais', c.cliente); fecharModal(); desenhar(); return; }
     const { erros, cliente } = L.validarCliente(c.f, { unidades: E.unidades.map((u) => u.id), hoje: hojeData() });
+    if (!erros.cpf && L.clientePorCpf(E.clientes, cliente.cpf, atual && atual.id)) erros.cpf = 'erroCpfRepetido';
+    if (c.novoAluguel && !cliente.unidade && !erros.unidade) erros.unidade = 'erroNovoAluguelCarro';
+    if (c.novoAluguel && atual && cliente.unidade && !erros.entrega && cliente.entrega < atual.devolucao) erros.entrega = 'erroNovoAluguelEntrega';
     if (!Object.keys(erros).length) {
       const conflito = L.conflitoCarroCliente(E, cliente, atual && atual.id);
       if (conflito) erros.unidade = conflito;
     }
     c.erros = erros;
-    if (Object.keys(erros).length) { log('cadastro de cliente com erro', Object.keys(erros).join(', ')); desenharModal(); focarErro('fl', erros); return; }
+    if (Object.keys(erros).length) { log('cadastro de cliente com erro', Object.keys(erros).join(', ')); desenharModal(); focarErro('fl', erros.cpf && !c.cliente ? { cpf: erros.cpf } : erros); return; }
+    // aluguel novo depois de um que já acabou (pelo botão, ou editando com entrega depois da devolução): o anterior vai pro histórico
+    // (tirar o carro de um aluguel que acabou também guarda, pra não perder o carro e as datas)
+    const novoAluguel = !!atual && L.aluguelTerminou(atual, hojeData())
+      && (c.novoAluguel ? !!cliente.unidade : (!cliente.unidade || cliente.entrega > atual.devolucao));
+    if (novoAluguel) {
+      fecharContratoImpresso(atual, atual.devolucao, 'devolucao');
+      const arq = L.arquivoDoAluguel(atual);
+      atual.alugueis = [...(atual.alugueis || []), arq].slice(-L.MAX_ALUGUEIS);
+      for (const k of ['renovacoes', 'trocas', 'carroDesde', 'encerrado']) delete atual[k];
+      if (atual.caucaoAcerto) {
+        atual.caucaoAcerto = null;
+        // editou pelo Editar (caução travada no formulário): o aluguel novo começa sem caução; pelo botão, vale o que foi digitado
+        if (!c.novoAluguel) { cliente.caucao = 0; cliente.caucaoData = ''; cliente.caucaoParc = null; }
+      }
+      log('aluguel anterior guardado no histórico', `${atual.id} ${arq.unidade} ${arq.entrega} → ${arq.devolucao}`);
+    } else if (atual && (cliente.unidade !== atual.unidade || cliente.entrega !== atual.entrega)) { delete atual.carroDesde; atual.encerrado = null; }
     if (atual) Object.assign(atual, cliente);
     // id nunca reaproveitada: pagamentos de cliente removido continuam guardados com a id antiga
     else E.clientes.push({ id: proximoId('cl', [...E.clientes, ...E.recebimentos.map((p) => ({ id: p.cliente }))]), ...cliente });
@@ -6698,6 +7178,44 @@ window.LOGO_MARCA = {
     },
     salvarRenovacao() { salvarRenovacao(); },
     desfazerRenovacao(x) { desfazerRenovacao(x); },
+    abrirEncerrar(x) {
+      const c = clienteId(x);
+      if (!c || !c.unidade || encerradoAtivo(c)) return;
+      const hoje = hojeData(), ini = L.inicioCarro(c);
+      const data = hoje < ini ? ini : c.devolucao && hoje > c.devolucao ? c.devolucao : hoje;
+      abrirModal({ tipo: 'encerrar', cliente: c.id, erros: {}, feito: false, f: { data } });
+    },
+    salvarEncerrar() { salvarEncerrar(); },
+    desfazerEncerrar(x) { desfazerEncerrar(x); },
+    abrirTroca(x) {
+      const c = clienteId(x);
+      if (!c || !c.unidade || encerradoAtivo(c)) return;
+      const hoje = hojeData(), ini = L.inicioCarro(c);
+      const data = hoje < ini ? ini : c.devolucao && hoje > c.devolucao ? c.devolucao : hoje;
+      abrirModal({ tipo: 'troca', cliente: c.id, erros: {}, feito: false, outro: null, f: { data, para: '', osDois: false } });
+    },
+    salvarTroca() { salvarTroca(); },
+    apagarContrato(x, y) { apagarContrato(x, y); },
+    usarCadastro(x) {
+      const c = clienteId(x);
+      if (!c) return;
+      log('cadastro novo trocado pelo cadastro existente (mesmo CPF)', c.id);
+      if (L.aluguelTerminou(c, hojeData())) ACOES.novoAluguel(c.id); else ACOES.editarCliente(c.id);
+    },
+    abrirHistorico(x) { const c = clienteId(x); if (c) abrirModal({ tipo: 'historico', cliente: c.id, erros: {}, f: {} }); },
+    imprimirHistorico(x) { const c = clienteId(x); if (c) imprimirHistorico(c); },
+    novoAluguel(x) {
+      const c = clienteId(x);
+      if (!c || !L.aluguelTerminou(c, hojeData())) return;
+      // caução ainda guardada passa pro aluguel novo; acertada (ou sem caução) = começa sem caução
+      const passa = c.caucao > 0 && !c.caucaoAcerto;
+      abrirModal({ tipo: 'cliente', cliente: c.id, novoAluguel: true, erros: {}, certezaRemover: false,
+        f: { nome: c.nome, cpf: c.cpf, rg: c.rg || '', cnhNumero: c.cnhNumero, cnhCategoria: c.cnhCategoria, cnhValidade: c.cnhValidade, endereco: c.endereco, fone: c.fone,
+          email: c.email, antOk: c.antecedentes.ok, antData: c.antecedentes.data, antObs: c.antecedentes.obs, unidade: '',
+          entrega: hojeData(), devolucao: '', diaVenc: c.diaVenc === null ? '' : String(c.diaVenc), valorSemanal: c.valorSemanal ? reaisTxt(c.valorSemanal) : '',
+          caucao: passa ? reaisTxt(c.caucao) : '', caucaoData: passa ? (c.caucaoData || hojeData()) : hojeData(), caucaoAcertada: 0,
+          caucaoForma: passa && c.caucaoParc ? c.caucaoParc.per : 'vista', caucaoParcelas: passa && c.caucaoParc ? String(c.caucaoParc.n) : '' } });
+    },
     abrirContrato(x) {
       const c = clienteId(x);
       if (!c || !c.unidade) return;
@@ -7055,7 +7573,7 @@ window.LOGO_MARCA = {
     if (c.startsWith('motorista.')) UI.rascunho.motorista[c.split('.')[1]] = e.target.value;
     if (c === 'vist.km') UI.modal.km = e.target.value;
     if (c === 'ck.texto') UI.modal.texto = e.target.value;
-    if (/^f[cmulakrov]\.\w+$/.test(c) && c !== 'fc.foto' && c !== 'fa.arquivo' && UI.modal && UI.modal.f) UI.modal.f[c.slice(3)] = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
+    if (/^f[cmulakrovet]\.\w+$/.test(c) && c !== 'fc.foto' && c !== 'fa.arquivo' && UI.modal && UI.modal.f) UI.modal.f[c.slice(3)] = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
     if (c === 'fu.valor' && UI.modal) UI.modal.auto = false; // o dono digitou: não troca mais o valor sozinho
     if (c === 'fr.devolucao' && UI.modal) UI.modal.auto = false;
     if (c === 'fr.desde' && UI.modal && UI.modal.tipo === 'renovar' && UI.modal.auto && L.dataValida(e.target.value)) {
@@ -7072,6 +7590,10 @@ window.LOGO_MARCA = {
         const d = L.validarDinheiro(e.target.value, 0, cl.caucao, 0);
         alvo.innerHTML = `<strong>${esc(t('ak_devolver', { v: moeda(d === null ? cl.caucao : cl.caucao - d) }))}</strong>`;
       }
+    }
+    if (c === 'fl.cpf' && UI.modal && UI.modal.tipo === 'cliente' && !UI.modal.cliente) {
+      const alvo = document.getElementById('fl-cpfExiste');
+      if (alvo) alvo.innerHTML = avisoCpfExiste(e.target.value);
     }
     if (['fl.caucao', 'fl.caucaoParcelas', 'fl.caucaoData'].includes(c) && UI.modal && UI.modal.tipo === 'cliente') {
       const alvo = document.getElementById('fl-caucaoResumo');
@@ -7115,7 +7637,17 @@ window.LOGO_MARCA = {
       if (de) de.focus({ preventScroll: true });
       return;
     }
-    if (/^f[cmulak]\.\w+$/.test(c)) { if (UI.modal && UI.modal.f) UI.modal.f[c.slice(3)] = el.type === 'checkbox' ? el.checked : el.value; return; }
+    if ((c === 'ft.para' || c === 'ft.data') && UI.modal && UI.modal.tipo === 'troca') {
+      // carro novo ou data mudou: redesenha pra mostrar (ou esconder) o "trocar os dois"
+      UI.modal.f[c.slice(3)] = el.value;
+      if (c === 'ft.para') UI.modal.f.osDois = false;
+      UI.modal.erros = {};
+      desenharModal();
+      const de = document.getElementById(el.id);
+      if (de) de.focus({ preventScroll: true });
+      return;
+    }
+    if (/^f[cmulaket]\.\w+$/.test(c)) { if (UI.modal && UI.modal.f) UI.modal.f[c.slice(3)] = el.type === 'checkbox' ? el.checked : el.value; return; }
     if (c.startsWith('novoFixo.')) { UI.novoFixo[c.slice(9)] = el.value; return; }
     if (c === 'ficha') { if (E.unidades.some((u) => u.id === el.value)) { UI.fichaId = el.value; desenhar(); } return; }
     if (c === 'fixoNome' || c === 'fixoValor') {
