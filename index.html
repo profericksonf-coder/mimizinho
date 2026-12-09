@@ -915,6 +915,40 @@ tr.sim-total td { font-weight: 700; border-top: 2px solid var(--linha); }
   .cc-frota tr:not(.aberto) td.cc-titulo small { display: none; }
 }
 
+/* ---------- v6.14 (08/12/2026): passo a passo do cliente novo ---------- */
+.guia-olho { color: var(--apagado); font-size: .86rem; padding-right: 44px; overflow-wrap: anywhere; }
+.guia-olho strong { color: var(--tinta); }
+/* trilha: uma bolinha por passo, ligada por linha. Cheia = feito, laranja = passo de agora, vazia = em aberto */
+.guia-trilha { list-style: none; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); margin: 0; padding: 0; }
+.guia-trilha li { position: relative; min-width: 0; }
+.guia-trilha li + li::before { content: ''; position: absolute; top: 10px; right: 50%; width: 100%; height: 2px; background: var(--linha); }
+.guia-trilha li > * { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 5px; width: 100%; min-height: 44px; padding: 4px 1px 6px;
+  background: none; border: 0; font-size: .74rem; line-height: 1.15; color: var(--apagado); text-align: center; overflow-wrap: anywhere; }
+.guia-trilha li > *::before { content: ''; flex: none; box-sizing: border-box; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--linha); background: var(--chao);
+  font-size: 9px; line-height: 10px; font-weight: 900; color: var(--chao); }
+.guia-trilha li.aberto > *::before { border-color: color-mix(in srgb, var(--apagado) 55%, var(--linha)); }
+.guia-trilha li.feito > *::before { content: '✓'; background: var(--tinta); border-color: var(--tinta); }
+.guia-trilha li.agora > * { color: var(--tinta); font-weight: 700; }
+.guia-trilha li.agora > *::before { background: var(--placa); border-color: var(--placa); box-shadow: 0 0 0 3px color-mix(in srgb, var(--placa) 28%, transparent); }
+.guia-trilha button:hover { color: var(--tinta); }
+.guia #guia-titulo:focus { outline: none; }
+.guia-ok { margin: 0; color: var(--verde); font-weight: 600; font-size: .94rem; }
+.guia-ok::before { content: '✓ '; }
+.guia-docs { list-style: none; margin: 0; padding: 0; background: var(--sup); border: 1px solid var(--linha); border-radius: 10px; }
+.guia-docs li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; }
+.guia-docs li + li { border-top: 1px solid var(--linha); }
+.guia-doc { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
+.guia-docs .botao { flex: none; }
+/* cartão do cliente: o que ficou em aberto no aluguel, com o botão pra retomar */
+.cl-falta { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0; font-size: .88rem; font-weight: 600; color: var(--ambar-texto); }
+.cl-falta span { min-width: 0; overflow-wrap: anywhere; }
+.cl-falta .fino { flex: none; }
+@media (max-width: 700px) {
+  .cl-falta .fino { min-height: 44px; padding-inline: 14px; }
+}
+/* no passo a passo os botões ficam no pé da janela: o aviso flutuante sobe pro topo pra não cobrir o próximo toque */
+body:has(.janela.guia, .janela.da-guia) .aviso { top: calc(10px + env(safe-area-inset-top, 0px)); bottom: auto; }
+
 </style>
 <div id="app" class="app"></div>
 <div id="modal"></div>
@@ -1515,6 +1549,21 @@ tr.sim-total td { font-weight: 700; border-top: 2px solid var(--linha); }
     return { id, falta, dias, lembrar: dias >= DIAS_DOC };
   }
 
+  /* passo a passo do aluguel (v6.14, 08/12/2026): o que já foi feito e o que falta no aluguel de agora, tirado só
+     do que já está guardado (contrato impresso e anexos presos a ele). Nenhum campo novo.
+     passosAluguel(c, anexos, hoje) -> null (sem aluguel em andamento)
+       | { id (do contrato em aberto, ou null), feitos: { contrato, anexoContrato, anexoVistoria }, vistoriaJunto, falta: [...] }
+     "falta" traz 'contrato' (ainda não imprimiu) ou, com contrato, 'anexoContrato' e/ou 'anexoVistoria'. */
+  function passosAluguel(c, anexos, hoje) {
+    if (!c || !c.unidade || aluguelTerminou(c, hoje)) return null;
+    const ult = (c.contratos || []).slice(-1)[0], f = ult && !ult.fim ? ult : null;
+    const id = f ? idContrato(f) : null;
+    const tem = (doc) => !!id && anexos.some((a) => a.dono === c.id && a.ref === id && a.doc === doc);
+    const feitos = { contrato: !!f, anexoContrato: tem('contrato'), anexoVistoria: tem('vistoria') };
+    const falta = !f ? ['contrato'] : ['anexoContrato', 'anexoVistoria'].filter((k) => !feitos[k]);
+    return { id, feitos, vistoriaJunto: !!f && f.op.vistoria !== false, falta };
+  }
+
   /* dados da empresa que saem no cabeçalho da impressão (Configurações). Tudo opcional, menos o nome.
      validarCampoEmpresa(k, texto) -> { erro, valor } (valor já limpo; CNPJ sai formatado 00.000.000/0000-00) */
   const CAMPOS_EMPRESA = { nome: 60, cnpj: 18, fone: 20, email: 120, endereco: 160, cidade: 60 };
@@ -1971,7 +2020,7 @@ tr.sim-total td { font-weight: 700; border-top: 2px solid var(--linha); }
     PRAZO_PADRAO_DIAS, valorNaSemana, inicioPeriodo, validarRenovacao, inicioCarro, validarEncerrar, validarTroca,
     CAMPOS_ALUGUEL, CAMPOS_CAUCAO, MAX_ALUGUEIS, clientePorCpf, textoBuscaCliente, buscaCasa, gruposCliente, aluguelTerminou, arquivoDoAluguel, historicoCliente, CAMPOS_CONTRATO, CONTRATO_PADRAO, validarCampoContrato, contratoCfg,
     TIPOS_CUSTO, CUSTOS_ANUAIS, validarDinheiro, validarFipe, validarAliquota, ipva, validarCusto, validarFixo, somarMes,
-    custoNoMes, custoCobreMes, totalFixos, fixoPorCarro, margemCarro, margemFrota, simular, projetar, custosPorItem, ITENS_CARRO, aluguelHoje, mesesFechados, DOCS_CONTRATO, contratoPendente, idContrato,
+    custoNoMes, custoCobreMes, totalFixos, fixoPorCarro, margemCarro, margemFrota, simular, projetar, custosPorItem, ITENS_CARRO, aluguelHoje, mesesFechados, DOCS_CONTRATO, contratoPendente, passosAluguel, idContrato,
     digitoRenavam, renavamValido, diasEntre, diaDaSemana, dataValida, CATEGORIAS_CNH, validarCliente, situacaoCnh,
     clienteNoPeriodo, clienteDoCarro, conflitoCarroCliente, lembretePagamento, lembreteKm, validarKmInformado,
     TIPOS_ANEXO, tipoPorAssinatura, validarAnexo,
@@ -1994,6 +2043,9 @@ tr.sim-total td { font-weight: 700; border-top: 2px solid var(--linha); }
     // 22/11/2026: os dados dele já estão no banco, então saíram os botões "Salvar cópia" e "Anexar cópia salva".
     // Pra religar (ex.: trazer dados de outro aparelho), trocar pra true. Cuidado: "Anexar" TROCA o banco inteiro.
     copias: false,
+    // 08/12/2026: o Adilson disse que não usa a aba "Preços por grupo" (ela serve à reserva pelo app do cliente, desligada).
+    // Os preços continuam guardados; pra mostrar a aba de novo, trocar pra true.
+    precosGrupo: false,
   };
 
   // a locadora tem um endereço só: retirada e devolução sempre aqui. Sem `horario` = sem restrição de hora
@@ -2852,6 +2904,28 @@ tr.sim-total td { font-weight: 700; border-top: 2px solid var(--linha); }
     rn_caucaoPergunta: 'A caução de {v} está marcada como devolvida em {d}. E agora?', rn_caucaoFica: 'Continua guardada comigo', rn_caucaoDevolvida: 'Foi devolvida mesmo',
     doc_contrato: 'Contrato assinado', doc_vistoria: 'Vistoria', docFalta: 'Falta: {d}', docAbrir: 'Abrir', docMais: 'Anexar mais', btnAnexar: 'Anexar',
     doc_titulo_contrato: 'Contrato assinado: {n}', doc_titulo_vistoria: 'Vistoria: {n}',
+    // v6.14 (08/12/2026): passo a passo do cliente novo
+    guiaTitulo: 'Passo a passo de {n}', guiaPasso: 'Passo {i} de {n}',
+    guia_cadastro: 'Cadastro', guia_caucao: 'Caução', guia_contrato: 'Contrato', guia_vistoria: 'Vistoria', guia_assinados: 'Assinados',
+    guiaEst_feito: 'feito', guiaEst_aberto: 'em aberto', guiaEst_agora: 'passo de agora',
+    guiaPular: 'Pular por enquanto', guiaProximo: 'Próximo passo', guiaConcluir: 'Concluir', guiaVoltar: 'Voltar pros passos',
+    guiaCaucaoTit: 'Recibo da caução',
+    guiaCaucaoTxt: 'Caução de {v}{p}. Imprima o recibo pra entregar ao cliente.',
+    guiaCaucaoBtn: 'Imprimir recibo da caução', guiaCaucaoFeito: 'Recibo impresso.',
+    guiaContratoTit: 'Contrato',
+    guiaContratoTxt: 'Aqui sai só o contrato. A vistoria é o passo seguinte, em folha separada.',
+    guiaContratoFeito: 'Contrato impresso em {d}.', guiaContratoDeNovo: 'Imprimir de novo',
+    guiaVistoriaTit: 'Vistoria de retirada',
+    guiaVistoriaTxt: 'Imprima a folha pra conferir o carro com o cliente. Se for fazer depois, pule: ela fica em aberto no cartão dele.',
+    guiaVistoriaJunto: 'A folha de vistoria saiu junto com o contrato.', guiaVistoriaFeita: 'Folha de vistoria impressa.', guiaVistoriaAnexada: 'A vistoria assinada já está anexada.',
+    guiaAssinadosTit: 'Papéis assinados',
+    guiaAssinadosTxt: 'Quando o cliente assinar, tire a foto ou escolha o arquivo. Pode ser depois: o que faltar fica no cartão dele.',
+    guiaAssinadosSemContrato: 'Os papéis assinados ficam presos ao contrato. Imprima o contrato primeiro.',
+    guiaVoltarContrato: 'Ir pro contrato', guiaAnexado: 'Anexado',
+    guiaFimTudo: 'Passo a passo de {n} completo',
+    guiaFimAberto: 'Ficou em aberto: {q}. Está no cartão de {n}.',
+    guiaFalta_contrato: 'contrato', guiaFalta_anexoContrato: 'contrato assinado', guiaFalta_anexoVistoria: 'vistoria',
+    clFalta: 'Falta: {q}', clContinuar: 'Continuar',
     docAjuda_contrato: 'Escolha o PDF assinado (ou a foto do contrato). Ele fica preso a este contrato.', docAjuda_vistoria: 'Tire a foto da vistoria assinada ou escolha o arquivo. Pode anexar mais de uma.',
     lemDoc: 'Falta anexar', lemDocTxt: '{q} · contrato impresso há {n} dias', lemDocSelo: 'falta anexar',
     kpiCaucoes: 'Cauções guardadas',
@@ -5293,6 +5367,8 @@ window.LOGO_MARCA = {
     const tem = (k) => principais.includes(k);
     const grupos = L.gruposCliente(c, E.recebimentos, hoje);
     const some = !clienteNaLista(c, grupos);
+    // v6.14: passo do aluguel que ficou em aberto (contrato, contrato assinado, vistoria) e o botão pra retomar
+    const passosC = encerradoAtivo(c) ? null : L.passosAluguel(c, E.anexos, hoje), falta = passosC ? passosC.falta : [];
     return `<article class="manut-cartao cliente${aberto ? ' aberto' : ''}" id="cl-${c.id}" data-busca="${esc(L.textoBuscaCliente(c, c.unidade ? carroTxt(c.unidade) : ''))}" data-grupo="${grupos.join(' ')}"${some ? ' hidden' : ''}>
       <div class="cl-cab"><strong>${esc(c.nome)}</strong>
         ${c.unidade ? `<small class="cl-carro"><strong>${esc(carroTxt(c.unidade))}</strong></small><small class="cl-carro">${esc(t('clValorCurto', { v: moeda(c.valorSemanal) }))}</small>` : `<small class="cl-carro">${t('clSemCarro')}</small>`}</div>
@@ -5303,6 +5379,8 @@ window.LOGO_MARCA = {
         ${encerradoAtivo(c) ? `<span class="selo ok">${esc(t('clEncerradoSelo', { d: dataBR(c.devolucao) }))}</span>` : ''}
         ${terminou && !encerradoAtivo(c) ? `<span class="selo">${esc(t('clTerminouSelo', { d: dataBR(c.devolucao) }))}</span>` : ''}
       </div>
+      ${falta.length ? `<p class="cl-falta"><span>${esc(t('clFalta', { q: listaTxt(falta.map((k) => t('guiaFalta_' + k))) }))}</span>
+        <button class="fino" data-acao="abrirGuia" data-x="${c.id}">${t('clContinuar')}</button></p>` : ''}
       <span class="acoes-linha cl-principais">${principais.map((k) => BOTAO[k]()).join('')}
         <button class="fino cl-ver" data-acao="verCliente" data-x="${c.id}" aria-expanded="${aberto}" aria-controls="cl-tudo-${c.id}">${t(aberto ? 'clFechar' : 'clVerTudo')}</button></span>
       <div class="cl-tudo" id="cl-tudo-${c.id}"${aberto ? '' : ' hidden'}>
@@ -5761,7 +5839,7 @@ window.LOGO_MARCA = {
   function painel() {
     const abas =[['hoje', 'abaHoje'], ['quadro', 'abaQuadro'], ['reservas', 'abaReservasPainel'], ['frota', 'abaFrota'], ['clientes', 'abaClientes'], ['ficha', 'abaFicha'], ['manut', 'abaManut'],
       ['margem', 'abaMargem'], ['simulador', 'abaSimulador'], ['precos', 'abaPrecos'], ['config', 'abaConfig']]
-      .filter(([id]) => D.CONFIG.reservas || (id !== 'quadro' && id !== 'reservas'));
+      .filter(([id]) => (D.CONFIG.reservas || (id !== 'quadro' && id !== 'reservas')) && (D.CONFIG.precosGrupo || id !== 'precos'));
     if (!abas.some(([id]) => id === UI.abaPainel)) UI.abaPainel = 'hoje';
     const corpo = { hoje: painelHoje, quadro, reservas: reservasTabela, frota: frotaLista, clientes: clientesLista, ficha: fichaCarro, manut: manutencaoLista,
       margem: margemPainel, simulador: simuladorPainel, precos: precosLista, config: configPainel }[UI.abaPainel]();
@@ -6388,6 +6466,129 @@ window.LOGO_MARCA = {
     </div></div>`;
   }
 
+  /* ---------- passo a passo do cliente novo (v6.14, 08/12/2026) ----------
+     Depois do cadastro com carro, o app leva de um passo pro outro: recibo da caução, contrato, vistoria e papéis
+     assinados. Todo passo pode ser pulado e nada trava o aluguel. Nenhum campo novo é guardado: o que falta sai de
+     L.passosAluguel (contrato impresso e anexos), então "em aberto" continua valendo depois de fechar o app.
+     Os botões soltos do cartão (Contrato, Vistoria, Anexos) continuam como eram. */
+  const listaTxt = (xs) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} e ${xs[xs.length - 1]}` : xs[0] || '');
+  // o recibo da caução só entra logo depois do cadastro: ele não é guardado, então no "Continuar" não dá pra saber se já saiu
+  const guiaLista = (c, m) => [...(m.inicio && c.caucao > 0 && !c.caucaoAcerto ? ['caucao'] : []), 'contrato', 'vistoria', 'assinados'];
+  function guiaFeito(m, c, passo) {
+    if (passo === 'caucao') return !!m.feito.caucao; // recibo impresso não é guardado: vale só enquanto a janela está aberta
+    const P = L.passosAluguel(c, E.anexos, hojeData());
+    if (!P) return false;
+    if (passo === 'contrato') return P.feitos.contrato;
+    if (passo === 'vistoria') return !!m.feito.vistoria || P.vistoriaJunto || P.feitos.anexoVistoria;
+    return P.feitos.anexoContrato && P.feitos.anexoVistoria;
+  }
+
+  function modalGuia() {
+    const m = UI.modal, c = clienteId(m.cliente), P = c && L.passosAluguel(c, E.anexos, hojeData());
+    if (!c || !P) return '';
+    const passos = guiaLista(c, m), i = passos.indexOf(m.passo), feito = guiaFeito(m, c, m.passo);
+    const estado = (x) => (x === m.passo ? 'agora' : guiaFeito(m, c, x) ? 'feito' : 'aberto');
+    const trilha = `<ol class="guia-trilha"><li class="feito"><span>${t('guia_cadastro')}</span></li>${passos.map((x) => { const e = estado(x);
+      return `<li class="${e}"><button data-acao="guiaIr" data-x="${x}"${e === 'agora' ? ' aria-current="step"' : ''} aria-label="${esc(`${t('guia_' + x)}: ${t('guiaEst_' + e)}`)}">${t('guia_' + x)}</button></li>`; }).join('')}</ol>`;
+    const titulo = (k) => `<h2 class="titulo" id="guia-titulo" tabindex="-1">${t(k)}</h2>`;
+    const certo = (txt) => `<p class="guia-ok">${esc(txt)}</p>`;
+    const pular = `<button class="botao linha largo" id="guia-pular" data-acao="guiaPular">${t('guiaPular')}</button>`;
+    const proximo = `<button class="botao verde largo" id="guia-proximo" data-acao="guiaProximo">${t('guiaProximo')}</button>`;
+    let corpo = '';
+    if (m.passo === 'caucao') {
+      corpo = `${titulo('guiaCaucaoTit')}
+        <p class="specs">${esc(t('guiaCaucaoTxt', { v: moeda(c.caucao), p: c.caucaoParc ? ` (${parcelasTxt(c)})` : '' }))}</p>
+        ${feito ? certo(t('guiaCaucaoFeito')) : ''}
+        <button class="botao ${feito ? 'linha' : 'verde'} largo" id="guia-fazer" data-acao="guiaCaucao">${t('guiaCaucaoBtn')}</button>
+        ${feito ? proximo : pular}`;
+    } else if (m.passo === 'contrato') {
+      const n = (c.contratos || []).length - 1, ult = c.contratos && c.contratos[n];
+      corpo = feito ? `${titulo('guiaContratoTit')}
+        ${certo(t('guiaContratoFeito', { d: dataBR(ult.em.slice(0, 10)) }))}
+        <button class="botao linha largo" data-acao="reimprimirContrato" data-x="${c.id}" data-y="${n}">${t('guiaContratoDeNovo')}</button>
+        ${proximo}`
+        : `${titulo('guiaContratoTit')}
+        <p class="specs">${esc(t('ct_resumo', { n: c.nome, c: carroTxt(c.unidade), i: dataBR(L.inicioPeriodo(c)), d: c.devolucao ? dataBR(c.devolucao) : t('clSemDevolucao'), v: moeda(c.valorSemanal) }))}</p>
+        ${campoForm('fo', 'horaRet', 'ct_horaRet', 'type="time"')}
+        ${campoForm('fo', 'horaDev', 'ct_horaDev', 'type="time"')}
+        <div class="campo-claro"><label for="fo-app">${t('ct_app')}</label>
+          <select id="fo-app" data-campo="fo.app">${opcoes([['sim', t('ct_sim')], ['nao', t('ct_nao')]], m.f.app)}</select></div>
+        ${campoForm('fo', 'condutores', 'ct_condutores', 'type="text" maxlength="160" autocomplete="off"')}
+        ${campoForm('fo', 'outras', 'ct_outras', 'type="text" maxlength="300" autocomplete="off"')}
+        <p class="nota">${t('guiaContratoTxt')}</p>
+        <button class="botao verde largo" id="fo-salvar" data-acao="guiaContrato">${t('ct_imprimir')}</button>
+        ${pular}`;
+    } else if (m.passo === 'vistoria') {
+      const pronta = P.vistoriaJunto || P.feitos.anexoVistoria;
+      corpo = pronta ? `${titulo('guiaVistoriaTit')}
+        ${certo(t(P.feitos.anexoVistoria ? 'guiaVistoriaAnexada' : 'guiaVistoriaJunto'))}
+        ${proximo}`
+        : `${titulo('guiaVistoriaTit')}
+        <p class="specs">${t('guiaVistoriaTxt')}</p>
+        ${feito ? certo(t('guiaVistoriaFeita')) : ''}
+        ${campoForm('fv', 'hora', 'vp_hora', 'type="time"')}
+        <button class="botao ${feito ? 'linha' : 'verde'} largo" id="fv-salvar" data-acao="guiaVistoria">${t('vp_imprimir')}</button>
+        ${feito ? proximo : pular}`;
+    } else {
+      const linha = (d, tem) => `<li><span class="guia-doc"><strong>${t('doc_' + d)}</strong>${tem ? `<span class="selo ok">✓ ${t('guiaAnexado')}</span>` : ''}</span>
+        <button class="botao ${tem ? 'linha' : 'verde'}" data-acao="guiaAnexar" data-x="${d}">${t(tem ? 'docMais' : 'btnAnexar')}</button></li>`;
+      corpo = !P.feitos.contrato ? `${titulo('guiaAssinadosTit')}
+        <p class="specs">${t('guiaAssinadosSemContrato')}</p>
+        <button class="botao verde largo" data-acao="guiaIr" data-x="contrato">${t('guiaVoltarContrato')}</button>
+        <button class="botao linha largo" id="guia-concluir" data-acao="guiaConcluir">${t('guiaPular')}</button>`
+        : `${titulo('guiaAssinadosTit')}
+        <p class="specs">${t('guiaAssinadosTxt')}</p>
+        <ul class="guia-docs">${linha('contrato', P.feitos.anexoContrato)}${linha('vistoria', P.feitos.anexoVistoria)}</ul>
+        <button class="botao ${feito ? 'verde' : 'linha'} largo" id="guia-concluir" data-acao="guiaConcluir">${t(feito ? 'guiaConcluir' : 'guiaPular')}</button>`;
+    }
+    return `<div class="jan-fundo"><div class="janela guia" role="dialog" aria-modal="true" aria-label="${esc(t('guiaTitulo', { n: c.nome }))}">
+      <button class="fechar" id="jan-fechar" data-acao="fecharModal" aria-label="${t('fechar')}">×</button>
+      <p class="guia-olho"><strong>${esc(t('guiaPasso', { i: i + 2, n: passos.length + 1 }))}</strong> · ${esc(c.nome)} · ${esc(carroTxt(c.unidade))}</p>
+      ${trilha}
+      ${corpo}
+    </div></div>`;
+  }
+
+  // inicio = logo depois do cadastro (começa do primeiro passo). Pelo "Continuar" do cartão, abre no primeiro que falta.
+  function abrirGuia(id, inicio) {
+    const c = clienteId(id);
+    if (!c || !L.passosAluguel(c, E.anexos, hojeData())) return false;
+    const m = { tipo: 'guia', cliente: c.id, inicio: !!inicio, passo: '', erros: {}, feito: {},
+      f: { horaRet: '', horaDev: '', app: L.contratoCfg(E.config).app, condutores: '', outras: '', vistoria: false, fase: 'ret', hora: '' } };
+    const passos = guiaLista(c, m);
+    m.passo = inicio ? passos[0] : passos.find((x) => x === 'assinados' || !guiaFeito(m, c, x));
+    log('passo a passo aberto', `${c.id} ${m.passo}`);
+    abrirModal(m);
+    return true;
+  }
+
+  function guiaMostrar() {
+    desenharModal();
+    const j = document.querySelector('.janela');
+    if (j) j.scrollTop = 0;
+    const h = document.getElementById('guia-titulo');
+    if (h) h.focus({ preventScroll: true });
+  }
+
+  function guiaFechar() {
+    const m = UI.modal, c = m && clienteId(m.cliente), P = c && L.passosAluguel(c, E.anexos, hojeData());
+    fecharModal();
+    desenhar();
+    if (c && P) avisar(P.falta.length ? t('guiaFimAberto', { q: listaTxt(P.falta.map((k) => t('guiaFalta_' + k))), n: c.nome }) : t('guiaFimTudo', { n: c.nome }));
+  }
+
+  // vai pro próximo passo que ainda não foi feito (o último sempre aparece: é onde se anexa e se conclui)
+  function guiaAvancar() {
+    const m = UI.modal, c = m && m.tipo === 'guia' ? clienteId(m.cliente) : null;
+    if (!c) { fecharModal(); desenhar(); return; }
+    const passos = guiaLista(c, m), i = passos.indexOf(m.passo);
+    if (i < 0 || i === passos.length - 1) { guiaFechar(); return; }
+    m.passo = passos.slice(i + 1).find((x) => x === 'assinados' || !guiaFeito(m, c, x));
+    if (m.passo === 'vistoria' && !m.f.hora) m.f.hora = m.f.horaRet || '';
+    m.erros = {};
+    guiaMostrar();
+  }
+
   function imprimirVistoriaDaJanela() {
     const m = UI.modal, c = m && clienteId(m.cliente);
     if (!c || !c.unidade) { fecharModal(); desenhar(); return; }
@@ -6441,7 +6642,7 @@ window.LOGO_MARCA = {
     const m = UI.modal, e = m.erros, hoje = hojeData(), maxMb = L.REGRAS.anexoMaxBytes / MB;
     const lista = anexosDe(m.dono).filter((a) => !m.doc || (a.doc === m.doc && a.ref === m.ref)).sort((a, b) => b.data.localeCompare(a.data) || b.id.localeCompare(a.id));
     const titulo = t(m.doc ? 'doc_titulo_' + m.doc : 'anexosDe', { n: donoNome(m.dono) });
-    return `<div class="jan-fundo"><div class="janela" role="dialog" aria-modal="true" aria-label="${esc(titulo)}">
+    return `<div class="jan-fundo"><div class="janela${m.voltaGuia ? ' da-guia' : ''}" role="dialog" aria-modal="true" aria-label="${esc(titulo)}">
       <button class="fechar" id="jan-fechar" data-acao="fecharModal" aria-label="${t('fechar')}">×</button>
       <h2 class="titulo">${esc(titulo)}</h2>
       <p class="nota">${esc(m.doc ? t('docAjuda_' + m.doc) : t('anexosAjuda', { n: maxMb }))}</p>
@@ -6456,6 +6657,7 @@ window.LOGO_MARCA = {
       ${campoForm('fa', 'nome', 'fa_nome', 'type="text" maxlength="60" autocomplete="off"', t('fa_nomeAjuda'))}
       ${campoForm('fa', 'data', 'fa_data', `type="date" max="${hoje}"`)}
       <button class="botao verde largo" id="fa-salvar" data-acao="salvarAnexo"${m.gravando ? ' disabled' : ''}>${t('fa_salvar')}</button>
+      ${m.voltaGuia ? `<button class="botao linha largo" id="fa-voltar" data-acao="fecharModal">${t('guiaVoltar')}</button>` : ''}
     </div></div>`;
   }
 
@@ -6520,7 +6722,7 @@ window.LOGO_MARCA = {
     const m = UI.modal;
     const antes = alvo.querySelector('.janela');
     const y = antes ? antes.scrollTop : 0;
-    const janelas = { vistoria: modalVistoria, checkin: modalCheckin, carro: modalCarro, manut: modalManut, custo: modalCusto, cliente: modalCliente, anexos: modalAnexos, copia: modalCopia, conta: modalConta, caucao: modalCaucao, renovar: modalRenovar, contrato: modalContrato, vistoriaPapel: modalVistoriaPapel, encerrar: modalEncerrar, troca: modalTroca, historico: modalHistorico };
+    const janelas = { vistoria: modalVistoria, checkin: modalCheckin, carro: modalCarro, manut: modalManut, custo: modalCusto, cliente: modalCliente, anexos: modalAnexos, copia: modalCopia, conta: modalConta, caucao: modalCaucao, renovar: modalRenovar, contrato: modalContrato, vistoriaPapel: modalVistoriaPapel, encerrar: modalEncerrar, troca: modalTroca, historico: modalHistorico, guia: modalGuia };
     alvo.innerHTML = !m ? '' : janelas[m.tipo] ? janelas[m.tipo]() : modalReserva(reserva(m.id));
     const depois = alvo.querySelector('.janela');
     if (depois) depois.scrollTop = y;
@@ -6549,6 +6751,15 @@ window.LOGO_MARCA = {
   }
 
   function fecharModal() {
+    // janela aberta de dentro do passo a passo (anexar papel assinado) volta pra ele em vez de fechar tudo
+    const volta = UI.modal && UI.modal.voltaGuia, dono = volta && clienteId(volta.cliente);
+    if (dono && L.passosAluguel(dono, E.anexos, hojeData())) {
+      UI.modal = volta;
+      desenharModal();
+      const f = document.getElementById('jan-fechar');
+      if (f) f.focus();
+      return;
+    }
     UI.modal = null;
     UI.certezaCancelar = null;
     desenharModal();
@@ -6840,8 +7051,11 @@ window.LOGO_MARCA = {
     const ok = salvar();
     log(atual ? 'cliente editado' : 'cliente cadastrado', cliente.unidade || 'sem carro');
     avisar(ok ? t('clienteSalvo', { n: cliente.nome }) : t('erroSalvarAparelho'));
+    const salvo = atual || E.clientes[E.clientes.length - 1];
     fecharModal();
     desenhar();
+    // v6.14: aluguel que começa agora (cliente novo com carro, ou "Novo aluguel") emenda no passo a passo
+    if (ok && (!atual || novoAluguel) && cliente.unidade) abrirGuia(salvo.id, true);
   }
 
   function apagarAnexosDe(dono) {
@@ -7494,6 +7708,42 @@ window.LOGO_MARCA = {
           caucao: passa ? reaisTxt(c.caucao) : '', caucaoData: passa ? (c.caucaoData || hojeData()) : hojeData(), caucaoAcertada: 0,
           caucaoForma: passa && c.caucaoParc ? c.caucaoParc.per : 'vista', caucaoParcelas: passa && c.caucaoParc ? String(c.caucaoParc.n) : '' } });
     },
+    abrirGuia(x) { abrirGuia(x, false); },
+    guiaIr(x) {
+      const m = UI.modal, c = m && m.tipo === 'guia' ? clienteId(m.cliente) : null;
+      if (!c || !guiaLista(c, m).includes(x)) return;
+      m.passo = x; m.erros = {};
+      guiaMostrar();
+    },
+    guiaPular() { const m = UI.modal; if (m && m.tipo === 'guia') { log('passo pulado', `${m.cliente} ${m.passo}`); guiaAvancar(); } },
+    guiaProximo() { guiaAvancar(); },
+    guiaConcluir() { if (UI.modal && UI.modal.tipo === 'guia') guiaFechar(); },
+    guiaCaucao() {
+      const m = UI.modal, c = m && m.tipo === 'guia' ? clienteId(m.cliente) : null;
+      if (!c) return;
+      imprimirCaucao(c);
+      m.feito.caucao = true;
+      guiaAvancar();
+    },
+    guiaContrato() {
+      const m = UI.modal;
+      if (!m || m.tipo !== 'guia') return;
+      m.f.vistoria = false; // no passo a passo a vistoria é o passo seguinte, em folha separada
+      imprimirContratoDaJanela();
+      if (UI.modal === m && !Object.keys(m.erros).length) guiaAvancar();
+    },
+    guiaVistoria() {
+      const m = UI.modal;
+      if (!m || m.tipo !== 'guia') return;
+      m.f.fase = 'ret';
+      imprimirVistoriaDaJanela();
+      if (UI.modal === m && !Object.keys(m.erros).length) { m.feito.vistoria = true; guiaAvancar(); }
+    },
+    guiaAnexar(x) {
+      const m = UI.modal, c = m && m.tipo === 'guia' ? clienteId(m.cliente) : null, P = c && L.passosAluguel(c, E.anexos, hojeData());
+      if (!P || !P.id || !L.DOCS_CONTRATO.includes(x)) return;
+      abrirModal({ tipo: 'anexos', dono: c.id, doc: x, ref: P.id, erros: {}, arquivo: null, tipoArq: null, gravando: false, f: { nome: t('doc_' + x), data: hojeData() }, voltaGuia: m });
+    },
     abrirContrato(x) {
       const c = clienteId(x);
       if (!c || !c.unidade) return;
@@ -8078,6 +8328,8 @@ window.LOGO_MARCA = {
       if (m.cliente && !clienteId(m.cliente)) UI.modal = null;
     } else if (m && m.tipo === 'anexos') {
       if (!donoExiste(m.dono)) UI.modal = null;
+    } else if (m && m.tipo === 'guia') {
+      if (!clienteId(m.cliente) || !L.passosAluguel(clienteId(m.cliente), E.anexos, hojeData())) UI.modal = null;
     } else if (m && (m.tipo === 'conta' || m.tipo === 'copia')) {
       // janela da conta ou da cópia não depende dos dados: continua aberta
     } else if (m) {
